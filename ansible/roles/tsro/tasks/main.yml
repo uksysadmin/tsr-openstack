@@ -1,0 +1,15 @@
+---
+- name: Fail fast if required secrets are missing
+  assert:
+    that:
+      - tsro_keystone_password is defined and tsro_keystone_password | length > 0
+      - tsro_database_password is defined and tsro_database_password | length > 0
+    fail_msg: >-
+      tsro_keystone_password and tsro_database_password must be set (normally
+      from passwords.yml, generated the same way kolla-ansible generates every
+      other service's passwords -- see
+      tsro_globals.yml for the password.yml entries to add).
+    quiet: true
+  run_once: true
+
+- include_tasks: "{{ kolla_action }}.yml"

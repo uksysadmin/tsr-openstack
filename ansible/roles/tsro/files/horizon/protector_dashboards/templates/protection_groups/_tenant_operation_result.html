@@ -1,0 +1,76 @@
+{% extends 'horizon/common/_modal.html' %}
+{% load i18n %}
+{% comment %}
+Shown after the "Working" spinner: what Project Failover / Failback
+started. Done and the close button reload the group list, where each
+group's row follows its own operation. target="_self" keeps Horizon's
+AngularJS router from swallowing the click, and openstack-spin shows the
+"Loading" spinner while the list renders (see
+_prepare_floating_ips_result.html).
+{% endcomment %}
+
+{% block header %}
+  <div class="modal-header">
+    <a href="{{ index_url }}" target="_self" class="close openstack-spin"><span class="fa fa-times"></span></a>
+    <h3 class="modal-title">
+      {% if started %}
+        {% if action == 'failover' %}{% trans "Project Failover Started" %}{% else %}{% trans "Project Failback Started" %}{% endif %}
+      {% else %}
+        {% if action == 'failover' %}{% trans "Project Failover Not Started" %}{% else %}{% trans "Project Failback Not Started" %}{% endif %}
+      {% endif %}
+    </h3>
+  </div>
+{% endblock %}
+
+{% block modal-body %}
+  {% if errors %}
+    <div class="alert alert-danger">
+      {% for e in errors %}<p>{{ e }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  {% if started %}
+    <p>{% blocktrans count n=started|length %}Started {{ n }} operation. It runs on its own; the group's row on the Protection Groups page follows it.{% plural %}Started {{ n }} operations. They run in parallel, each on its own; each group's row on the Protection Groups page follows its operation.{% endblocktrans %}</p>
+    <table class="table table-condensed">
+      <thead><tr>
+        <th>{% trans "Protection Group" %}</th>
+        <th>{% trans "Moves" %}</th>
+        <th>{% trans "Operation" %}</th>
+      </tr></thead>
+      <tbody>
+      {% for s in started %}
+        <tr>
+          <td>{{ s.name }}</td>
+          <td>{{ s.route }}</td>
+          <td>{% if s.url %}<a href="{{ s.url }}" target="_self"><code>{{ s.operation_id|truncatechars:13 }}</code></a>{% else %}-{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  {% if not_started %}
+    <div class="alert alert-danger">
+      <p><strong>{% trans "Not started" %}</strong></p>
+      <ul>
+      {% for e in not_started %}<li>{{ e.name }}: {{ e.reason }}</li>{% endfor %}
+      </ul>
+      {% if started %}<p>{% trans "The groups above were started anyway and are not undone." %}</p>{% endif %}
+    </div>
+  {% endif %}
+
+  {% if skipped %}
+    <p><strong>{% trans "Skipped" %}</strong></p>
+    <ul class="text-muted">
+    {% for e in skipped %}<li>{{ e.name }}: {{ e.reason }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if not started and not not_started and not errors %}
+    <p>{% trans "Nothing was started." %}</p>
+  {% endif %}
+{% endblock %}
+
+{% block modal-footer %}
+  <a href="{{ index_url }}" target="_self" class="btn btn-primary openstack-spin">{% trans "Done" %}</a>
+{% endblock %}

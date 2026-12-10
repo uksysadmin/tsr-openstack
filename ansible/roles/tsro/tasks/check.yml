@@ -1,0 +1,52 @@
+---
+# Pre-flight checks. Read-only -- nothing here changes the cloud. Run on
+# demand with: tsro-ansible check   (or ansible-playbook ... --tags check)
+
+- name: Check tsro-api group is non-empty
+  assert:
+    that: groups['tsro-api'] | default([]) | length > 0
+    fail_msg: >-
+      No hosts in the [tsro-api] inventory group. See
+      ansible/tsro_inventory.txt -- it normally mirrors
+      [control].
+  run_once: true
+
+- name: Check tsro-engine group is non-empty
+  assert:
+    that: groups['tsro-engine'] | default([]) | length > 0
+    fail_msg: "No hosts in the [tsro-engine] inventory group."
+  run_once: true
+
+- name: Check tsro_local_site is set
+  assert:
+    that: tsro_local_site | length > 0
+    fail_msg: >-
+      tsro_local_site must name this site exactly as it will be registered
+      with "openstack dr site create" -- the service refuses to guess which
+      site it is. Set it in globals.yml.
+  run_once: true
+
+- name: Warn if Cinder's TSR policy override does not look applied
+  become: true
+  command: >-
+    docker exec cinder_api grep -q
+    volume_extension:volume_manage /etc/cinder/policy.yaml
+  register: tsro_cinder_policy_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ groups['cinder-api'][0] }}"
+  when: "'cinder-api' in groups"
+
+- debug:
+    msg: >-
+      cinder_api's policy.yaml does not have the TSRO overrides
+      (volume_extension:volume_manage etc. -> admin_or_owner). Add a
+      node_custom_config/cinder/policy.yaml override and run
+      "kolla-ansible reconfigure -t cinder" before deploying TSRO -- see
+      tsro_globals.yml.
+  run_once: true
+  when:
+    - "'cinder-api' in groups"
+    - tsro_cinder_policy_check.rc is defined
+    - tsro_cinder_policy_check.rc != 0

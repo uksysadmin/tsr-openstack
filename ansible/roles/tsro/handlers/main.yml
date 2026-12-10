@@ -1,0 +1,54 @@
+---
+# kolla_container only -- see defaults/main.yml for why this role never
+# needs a kolla_docker counterpart.
+
+- name: Restart tsro-api container
+  vars:
+    service_name: "tsro-api"
+    service: "{{ tsro_services[service_name] }}"
+  become: true
+  kolla_container:
+    action: "recreate_or_restart_container"
+    common_options: "{{ docker_common_options }}"
+    name: "{{ service.container_name }}"
+    image: "{{ service.image }}"
+    command: "{{ service.command }}"
+    privileged: "{{ service.privileged | default(False) }}"
+    volumes: "{{ service.volumes | reject('equalto', '') | list }}"
+    dimensions: "{{ service.dimensions }}"
+    auth_username: "{{ tsro_docker_username }}"
+    auth_password: "{{ tsro_docker_password }}"
+    auth_registry: "{{ tsro_docker_registry }}"
+  listen: "Restart tsro-api container"
+  when: kolla_action != "config"
+
+- name: Restart tsro-engine container
+  vars:
+    service_name: "tsro-engine"
+    service: "{{ tsro_services[service_name] }}"
+  become: true
+  kolla_container:
+    action: "recreate_or_restart_container"
+    common_options: "{{ docker_common_options }}"
+    name: "{{ service.container_name }}"
+    image: "{{ service.image }}"
+    command: "{{ service.command }}"
+    privileged: "{{ service.privileged | default(False) }}"
+    volumes: "{{ service.volumes | reject('equalto', '') | list }}"
+    dimensions: "{{ service.dimensions }}"
+    auth_username: "{{ tsro_docker_username }}"
+    auth_password: "{{ tsro_docker_password }}"
+    auth_registry: "{{ tsro_docker_registry }}"
+  listen: "Restart tsro-engine container"
+  when: kolla_action != "config"
+
+# Plain docker restart, not kolla_container's recreate_or_restart: horizon
+# is not one of tsro_services -- it belongs to kolla-ansible's own horizon
+# role, and this role has no business redeclaring its full container spec
+# (image/volumes/dimensions) just to restart it. A restart is enough: the
+# files tasks/horizon.yml just copied in already live in the container's
+# writable layer, nothing needs recreating to pick them up.
+- name: Restart horizon container
+  become: true
+  command: "{{ kolla_container_engine }} restart horizon"
+  listen: "Restart horizon container"

@@ -1,0 +1,14 @@
+---
+- name: Stopping TSRO containers
+  vars:
+    service_name: "{{ item.key }}"
+    service: "{{ item.value }}"
+  become: true
+  kolla_container:
+    action: "stop_container"
+    common_options: "{{ docker_common_options }}"
+    name: "{{ service.container_name }}"
+  when:
+    - inventory_hostname in groups[item.value.group]
+    - item.value.enabled | bool
+  with_dict: "{{ tsro_services }}"

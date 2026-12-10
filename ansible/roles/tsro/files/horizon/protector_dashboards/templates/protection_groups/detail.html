@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+{% block title %}{% trans "Protection Group Details" %}{% endblock %}
+
+{% block page_header %}
+<div class="page-header" style="display: flex; align-items: center; justify-content: space-between;">
+  <h1>{% trans "Protection Group Details" %}</h1>
+  <div>
+    <img src="{% static 'protector/img/triliologo.svg' %}" alt="Trilio" style="height: 36px; margin-right: 25px;">
+    <img src="{% static 'protector/img/purestorage.png' %}" alt="Pure Storage" style="height: 36px;">
+  </div>
+</div>
+{% endblock page_header %}
+
+{% block main %}
+<style>
+  /* The table's own title is the heading for these panels -- there is no
+     panel-heading above it to duplicate. Only the row count is hidden,
+     since the table footer already carries one. */
+  .panel-body thead .table_count { display: none; }
+</style>
+{% if interrupted %}
+<div class="alert alert-warning">
+  <strong>{% trans "Unfinished" %} {{ interrupted.operation_type }}.</strong>
+  {{ interrupted.message }}
+  {% if interrupted.error_message %}
+  <br><small>{% trans "Why it stopped:" %} {{ interrupted.error_message }}</small>
+  {% endif %}
+  {% if interrupted.resume_url %}
+  <div style="margin-top: 8px;">
+    <a href="{{ interrupted.resume_url }}" class="btn btn-danger btn-sm ajax-modal">
+      {% if interrupted.operation_type == "failback" %}{% trans "Resume Failback" %}{% else %}{% trans "Resume Failover" %}{% endif %}
+    </a>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+<div class="row">
+  <div class="col-sm-12">
+    <div class="detail">
+      <dl class="dl-horizontal">
+        <dt>{% trans "Name" %}</dt>
+        <dd>{{ protection_group.name }}</dd>
+        <dt>{% trans "Status" %}</dt>
+        <dd>{{ protection_group.status }}</dd>
+        <dt>{% trans "Replication Type" %}</dt>
+        <dd>
+          {% if protection_group.replication_type == "active_dr" %}
+          ActiveDR (Continuous)
+          {% elif protection_group.replication_type == "async" %}
+          Periodic Async
+          {% else %}
+          {{ protection_group.replication_type }}
+          {% endif %}
+        </dd>
+        <dt>{% trans "Primary Site" %}</dt>
+        <dd>{{ protection_group.primary_site_name }}</dd>
+        <dt>{% trans "Secondary Site" %}</dt>
+        <dd>{{ protection_group.secondary_site_name }}</dd>
+        <dt>{% trans "Current Primary" %}</dt>
+        <dd>{{ protection_group.current_primary_site_name }}</dd>
+        {% if protection_group.storage_pool %}
+        <dt>{% trans "Storage Pool" %}</dt>
+        <dd>{{ protection_group.storage_pool }}</dd>
+        {% endif %}
+      </dl>
+    </div>
+  </div>
+</div>
+
+<!-- Replication Health Section: loaded after the page (HealthView) -->
+<div id="pg-health" data-url="{{ health_url }}">
+  <div class="row">
+    <div class="col-sm-12">
+      <h3>{% trans "Replication Health" %}</h3>
+      <div class="panel panel-default">
+        <div class="panel-body text-muted">
+          <span class="fa fa-spinner fa-spin"></span>
+          {% trans "Checking replication health and what a failover would find on the DR site..." %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% trans "Could not load replication health. Reload the page to try again." as health_failed %}
+<script>
+(function () {
+  // Plain fetch: Horizon loads jQuery at the end of the page, after this.
+  var box = document.getElementById('pg-health');
+  if (!box || !window.fetch) { return; }
+  fetch(box.getAttribute('data-url'), {
+    credentials: 'same-origin',
+    headers: {'X-Requested-With': 'XMLHttpRequest'}
+  }).then(function (r) {
+    if (!r.ok) { throw new Error(r.status); }
+    return r.text();
+  }).then(function (html) {
+    box.innerHTML = html;
+  }).catch(function () {
+    box.querySelector('.panel-body').innerHTML =
+      '<span class="fa fa-exclamation-triangle"></span> ' +
+      '{{ health_failed|escapejs }}';
+  });
+})();
+</script>
+
+{% comment %}
+HEADINGS FOR THE FOUR TABLES BELOW: the DataTable supplies its own.
+
+Horizon renders the table title inside thead, from Meta.verbose_name in
+protection_groups/tables.py -- Protected Instances, Recovery Points,
+Resource Mappings, Operations. These panels are therefore a plain box
+with NO panel-heading.
+
+That depends on hidden_title = False in each of those four Meta classes.
+Horizon defaults it to True and renders no title at all; not knowing that
+is what made this page churn. Remove it and the headings disappear again,
+with this comment still claiming they work.
+
+Do not add a panel-heading here. It has been added and removed three
+times (33a79db, 6d90970, ff9a195, 8345453) and each round produced
+either two headings or none. If you want icons in the heading, the
+change is: add the panel-heading AND hide .panel-body thead .table_title
+in the style block at the top of this file -- both halves, in one
+commit, or the page ends up with zero headings again.
+
+Blanking Meta.verbose_name is not the way to suppress the table title:
+Horizon also builds "Unable to retrieve <name>" messages from it.
+{% endcomment %}
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-body">
+        {{ members_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-body">
+        {{ recovery_points_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-body">
+        {{ resource_mappings_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-body">
+        {{ operations_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

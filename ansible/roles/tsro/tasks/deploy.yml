@@ -1,0 +1,34 @@
+---
+- include_tasks: pull.yml
+
+- include_tasks: register.yml
+  when: inventory_hostname in groups['tsro-api']
+
+- include_tasks: volume_type.yml
+  when:
+    - inventory_hostname in groups['tsro-api']
+    - tsro_manage_volume_type | bool
+
+- include_tasks: config.yml
+
+# DB setup happens before the containers (re)start, not after -- a
+# container that starts against a schema that is not there yet is exactly
+# how openstack-site-recovery's deploy/kolla/install.sh found the "wait for database to accept
+# connections" race it now guards against; running this first avoids
+# needing that guard here.
+- include_tasks: bootstrap.yml
+  when:
+    - inventory_hostname in groups['tsro-api']
+    - not tsro_skip_db | default(false) | bool
+
+- include_tasks: bootstrap_service.yml
+  when:
+    - inventory_hostname in groups['tsro-api']
+    - not tsro_skip_db | default(false) | bool
+
+# Starts the containers for the first time, or restarts them if config.yml
+# just changed anything -- same idiom kolla-ansible's own service roles use:
+# the config tasks above already queued the "Restart ... container"
+# handlers, this is what actually fires them.
+- name: Flush handlers
+  meta: flush_handlers

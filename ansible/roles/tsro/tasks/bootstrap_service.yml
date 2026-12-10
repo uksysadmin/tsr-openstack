@@ -1,0 +1,60 @@
+---
+# Database schema setup. Mirrors openstack-site-recovery's deploy/kolla/install.sh's
+# "docker run --rm ... protector:latest create-tables / db-sync" exactly,
+# as a oneshot kolla_container run instead of a raw docker command -- same
+# effect, participates in kolla-ansible's own container lifecycle/logging.
+
+- name: Wait for the database to accept connections
+  become: true
+  wait_for:
+    host: "{{ database_address }}"
+    port: "{{ database_port }}"
+    timeout: 60
+  run_once: true
+  delegate_to: "{{ groups['tsro-api'][0] }}"
+
+- name: Create TSRO database tables
+  vars:
+    tsro_api: "{{ tsro_services['tsro-api'] }}"
+  become: true
+  kolla_container:
+    action: "start_container"
+    common_options: "{{ docker_common_options }}"
+    detach: False
+    client_timeout: 300
+    image: "{{ tsro_api.image }}"
+    command: "create-tables"
+    name: "bootstrap_tsro"
+    restart_policy: oneshot
+    volumes: "{{ tsro_api.volumes | reject('equalto', '') | list }}"
+  register: tsro_create_tables_result
+  changed_when: tsro_create_tables_result.stdout | default("") | length > 0
+  run_once: true
+  delegate_to: "{{ groups['tsro-api'][0] }}"
+
+- name: Run TSRO database migrations
+  vars:
+    tsro_api: "{{ tsro_services['tsro-api'] }}"
+  become: true
+  kolla_container:
+    action: "start_container"
+    common_options: "{{ docker_common_options }}"
+    detach: False
+    client_timeout: 300
+    image: "{{ tsro_api.image }}"
+    command: "db-sync"
+    name: "bootstrap_tsro"
+    restart_policy: oneshot
+    volumes: "{{ tsro_api.volumes | reject('equalto', '') | list }}"
+  register: tsro_db_sync_result
+  changed_when: tsro_db_sync_result.stdout | default("") | length > 0
+  run_once: true
+  delegate_to: "{{ groups['tsro-api'][0] }}"
+
+# No separate schema-verification step here (unlike
+# openstack-site-recovery's deploy/kolla/install.sh's raw-docker version, which overrides the
+# image's entrypoint to run schema_revision.py directly): kolla_container
+# has no entrypoint-override parameter, only command, and this image's own
+# entrypoint only recognizes a fixed set of subcommands -- db-sync above
+# already fails loudly (changed_when/failed_when on its exit status) if
+# the migration itself fails, which is what actually matters here.

@@ -1,0 +1,8 @@
+---
+# Push config changes without a full redeploy -- no Keystone re-registration,
+# no database bootstrap, matching kolla-ansible's own "reconfigure" tag
+# semantics for its built-in services.
+- include_tasks: config.yml
+
+- name: Flush handlers
+  meta: flush_handlers

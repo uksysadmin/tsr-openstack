@@ -1,0 +1,255 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Protection Groups" %}{% endblock %}
+
+{% load static %}
+{% block page_header %}
+<div class="page-header" style="display: flex; align-items: center; justify-content: space-between;">
+  <h1>{% trans "Protection Groups" %}</h1>
+  <img src="{% static 'protector/img/triliologo.svg' %}" alt="Trilio" style="height: 36px;">
+</div>
+{% endblock page_header %}
+
+{% block main %}
+
+{# ── Pending DR Operation Progress Banner ─────────────────────────────── #}
+{% if pending_operation %}
+<div class="row" id="dr-progress-banner">
+  <div class="col-sm-12">
+    <div class="alert alert-info" style="display:flex; align-items:center; gap:12px;">
+
+      {# Spinner — mirrors what Nova/Cinder show during transitional states #}
+      <span class="fa fa-spinner fa-spin fa-lg" aria-hidden="true"></span>
+
+      <div style="flex:1;">
+        {% if pending_operation.type == 'failover' %}
+          <strong>{% trans "Failover in progress" %}</strong>
+        {% elif pending_operation.type == 'failback' %}
+          <strong>{% trans "Failback in progress" %}</strong>
+        {% elif pending_operation.type == 'test_failover' %}
+          <strong>{% trans "Test failover in progress" %}</strong>
+        {% elif pending_operation.type == 'test_cleanup' %}
+          <strong>{% trans "Test cleanup in progress" %}</strong>
+        {% else %}
+          <strong>{% trans "DR operation in progress" %}</strong>
+        {% endif %}
+
+        <span class="dr-progress-pct">
+        {% if pending_operation.progress %}
+          — {{ pending_operation.progress }}%
+        {% endif %}
+        </span>
+
+        {% if pending_operation.operation_id %}
+        &nbsp;
+        <a href="{% url 'horizon:project:protection_groups:operation_detail' pending_operation.operation_id %}"
+           class="alert-link">
+          {% trans "View details" %} <span class="fa fa-external-link fa-sm"></span>
+        </a>
+        {% endif %}
+      </div>
+
+      {# Auto-dismiss when user manually closes; JS below also removes it on completion #}
+      <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+        <span aria-hidden="true">&times;</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+{# ── Auto-refresh banner every 5 s until the operation completes ───────── #}
+<script>
+(function () {
+  var opId       = "{{ pending_operation.operation_id }}";
+  var pgId       = "{{ pending_operation.pg_id }}";
+  var pollUrl    = "{% url 'horizon:project:protection_groups:operation_status_json' %}";
+  var banner     = document.getElementById("dr-progress-banner");
+  var termStates = ["completed", "failed", "cancelled"];
+
+  function poll() {
+    fetch(pollUrl + "?operation_id=" + opId)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!banner) return;
+
+        if (termStates.indexOf(data.status) !== -1) {
+          // Operation finished — remove banner; Horizon's AJAX row-update
+          // has already flipped the PG status cell.
+          banner.remove();
+          // Reload just the table row (Horizon handles this automatically
+          // through status_columns / UpdateRow — no full reload needed).
+        } else {
+          // Update progress text if available
+          if (data.progress !== null && data.progress !== undefined) {
+            var progEl = banner.querySelector(".dr-progress-pct");
+            if (progEl) progEl.textContent = "— " + data.progress + "%";
+          }
+          setTimeout(poll, 5000);
+        }
+      })
+      .catch(function () {
+        // Silently retry on network error
+        setTimeout(poll, 10000);
+      });
+  }
+
+  // Start polling after a short delay to let the engine start the job
+  setTimeout(poll, 5000);
+})();
+</script>
+{% endif %}
+{# ───────────────────────────────────────────────────────────────────────── #}
+
+{# ── Project Failover / Failback banner ───────────────────────────────── #}
+{# Every operation a project action started: counts, and one line per     #}
+{# group. The script below polls the running ones and reloads the page    #}
+{# once all have finished; the reload shows the outcome this one time.    #}
+{% if tenant_banner %}
+<div class="row" id="dr-tenant-banner">
+  <div class="col-sm-12">
+    <div class="alert {% if not tenant_banner.finished %}alert-info{% elif tenant_banner.failed %}alert-danger{% else %}alert-success{% endif %}">
+      <button type="button" class="close" data-dismiss="alert" aria-label="{% trans 'Close' %}"><span aria-hidden="true">&times;</span></button>
+      <p>
+        {% if not tenant_banner.finished %}<span class="fa fa-spinner fa-spin" aria-hidden="true"></span>{% elif tenant_banner.failed %}<span class="fa fa-times-circle" aria-hidden="true"></span>{% else %}<span class="fa fa-check-circle" aria-hidden="true"></span>{% endif %}
+        <strong>
+          {% if tenant_banner.action == 'failback' %}{% trans "Project failback" %}{% else %}{% trans "Project failover" %}{% endif %}{% if tenant_banner.finished %} {% trans "finished" %}{% endif %}:
+        </strong>
+        <span class="dr-tenant-counts">
+          {{ tenant_banner.counts }}
+        </span>
+      </p>
+      <table class="table table-condensed" style="margin:8px 0 0; background:transparent;">
+        <tbody>
+        {% for i in tenant_banner.items %}
+          <tr class="dr-tenant-op" data-op="{{ i.operation_id }}" data-status="{{ i.status }}">
+            <td style="width:30%;">{{ i.name }}</td>
+            <td style="width:20%;" class="dr-tenant-status">{{ i.status }}{% if i.progress is not None and i.status != 'completed' %} &middot; {{ i.progress }}%{% endif %}</td>
+            <td>{% if i.error %}<span class="text-danger">{{ i.error|truncatechars:120 }}</span> {% endif %}<a href="{{ i.url }}" class="alert-link">{% trans "View details" %}</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% if not tenant_banner.finished %}
+<script>
+(function () {
+  var pollUrl = "{% url 'horizon:project:protection_groups:operation_status_json' %}";
+  var terminal = ["completed", "failed", "cancelled"];
+  var rows = Array.prototype.slice.call(
+    document.querySelectorAll("#dr-tenant-banner .dr-tenant-op"));
+  var counts = document.querySelector("#dr-tenant-banner .dr-tenant-counts");
+  var template = {{ tenant_counts_template|safe }};
+
+  function recount() {
+    var done = 0, failed = 0;
+    rows.forEach(function (r) {
+      var s = r.getAttribute("data-status");
+      if (s === "completed") done++;
+      else if (s === "failed" || s === "cancelled") failed++;
+    });
+    counts.textContent = template
+      .replace("%(done)s", done).replace("%(total)s", rows.length)
+      .replace("%(failed)s", failed)
+      .replace("%(running)s", rows.length - done - failed);
+    return done + failed === rows.length;
+  }
+
+  function poll() {
+    var pending = rows.filter(function (r) {
+      return terminal.indexOf(r.getAttribute("data-status")) === -1;
+    });
+    Promise.all(pending.map(function (r) {
+      return fetch(pollUrl + "?operation_id=" + encodeURIComponent(r.getAttribute("data-op")))
+        .then(function (resp) { return resp.json(); })
+        .then(function (d) {
+          if (!d.status) return;
+          r.setAttribute("data-status", d.status);
+          var cell = r.querySelector(".dr-tenant-status");
+          cell.textContent = d.status + (d.progress !== null && d.progress !== undefined && d.status !== "completed" ? " · " + d.progress + "%" : "");
+        })
+        .catch(function () {});
+    })).then(function () {
+      if (recount()) {
+        // All finished: reload once, so the table and the banner show
+        // the outcome (the banner then drops its record).
+        window.location.reload();
+      } else {
+        setTimeout(poll, 5000);
+      }
+    });
+  }
+  setTimeout(poll, 5000);
+})();
+</script>
+{% endif %}
+{% endif %}
+{# ───────────────────────────────────────────────────────────────────────── #}
+
+{# ── Recovery pairing ──────────────────────────────────────────────────── #}
+{# Read-only. Creating a pairing is a dr_site_admin operation; a project   #}
+{# sees its own so it knows whether it is onboarded, because a protection #}
+{# group can only recover to a site this project is paired with.          #}
+{% if tenant_mappings is not None %}
+<div class="row">
+  <div class="col-sm-12">
+    {% if tenant_mappings %}
+    {# One line per pairing. A project normally has one; this stays readable  #}
+    {# for the rare several without a panel and a three-column table for what  #}
+    {# is a single sentence.                                                   #}
+    {% for mapping in tenant_mappings %}
+    <div class="alert alert-info" style="padding: 8px 14px; margin-bottom: 8px;">
+      <i class="fa fa-refresh" aria-hidden="true"></i>
+      {% trans "Recovers to" %}
+      <strong>{{ mapping.remote_site_name|default:mapping.remote_site_id }}</strong>
+      {% trans "as project" %}
+      <strong>{{ mapping.remote_tenant_name|default:mapping.remote_tenant_id }}</strong>
+      {% if mapping.remote_tenant_domain %}
+      {# The project name is not unique across domains -- the same "dr-project" #}
+      {# can exist in several -- so name the domain to disambiguate.            #}
+      <span class="text-muted">({% trans "domain" %} {{ mapping.remote_tenant_domain }})</span>
+      {% endif %}
+      {% if mapping.remote_tenant_name and mapping.remote_tenant_id %}
+      <code class="text-muted">{{ mapping.remote_tenant_id }}</code>
+      {% endif %}
+      {% if mapping.status == 'active' %}
+        <span class="label label-success">{% trans "Active" %}</span>
+      {% elif mapping.status == 'pending_sync' %}
+        <span class="label label-warning">{% trans "Pending sync" %}</span>
+        <span class="text-muted">
+          {% trans "— the recovery site does not have its half of this pairing yet." %}
+        </span>
+      {% elif mapping.status == 'pending_validation' %}
+        <span class="label label-warning">{% trans "Pending validation" %}</span>
+      {% elif mapping.status == 'validation_failed' %}
+        <span class="label label-danger">{% trans "Validation failed" %}</span>
+        {% if mapping.validation_error %}
+        <span class="text-muted">— {{ mapping.validation_error }}</span>
+        {% endif %}
+      {% elif mapping.status == 'disabled' %}
+        <span class="label label-default">{% trans "Disabled" %}</span>
+      {% else %}
+        <span class="label label-default">{{ mapping.status }}</span>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="alert alert-info">
+      <span class="fa fa-info-circle" aria-hidden="true"></span>
+      {% blocktrans trimmed %}
+      This project is not paired with a project on a recovery site yet.
+      Protection groups can only recover to a site this project is paired
+      with. Ask a cloud operator to create the pairing — it requires the
+      dr_site_admin role.
+      {% endblocktrans %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{# ───────────────────────────────────────────────────────────────────────── #}
+
+{{ table.render }}
+
+{% endblock %}

@@ -1,0 +1,87 @@
+# TSRO (Trilio Site Recovery for OpenStack) -- globals.yml reference.
+#
+# The first block below (enable_tsro / tsro_docker_registry /
+# tsro_docker_namespace / tsro_tag) is exactly what
+#   scripts/merge_globals.py <path-to-globals.yml> --registry ... --tag ...
+# inserts automatically, as a single idempotent managed block -- re-run it
+# any time one of those four values changes, rather than hand-editing.
+#
+# Everything after it is per-cloud, per-site data (secrets, this site's
+# name, which array is which) that no script can discover on its own.
+# Copy what you need into your real globals.yml by hand, or pass it with
+# --extra KEY=VALUE to merge_globals.py to have it land in the same
+# managed block.
+#
+# One release-independent file, deliberately: the role only ever targets
+# the kolla_container module era (OpenStack Bobcat / 2023.2 onward), so
+# unlike a role that must also support the older kolla_docker module
+# naming, there is no per-release duplication to maintain here -- see
+# ansible/roles/tsro/defaults/main.yml's own note on this.
+
+############ Inserted by merge_globals.py ##########
+enable_tsro: "yes"
+tsro_docker_registry: "192.168.2.180:5000"   # or your real registry, e.g. docker.io
+tsro_docker_namespace: "trilio"
+tsro_docker_registry_insecure: "yes"          # only for a self-signed/HTTP registry
+tsro_tag: "1.0.25"
+
+############ Set these yourself -- secrets and per-site facts ##########
+
+# Keystone service account password, generated the same way kolla-ansible
+# generates every other service's passwords -- add this key to
+# passwords.yml (or let `kolla-genpwd` do it once this role's
+# defaults/main.yml is on this cloud's search path) rather than hardcoding
+# a value here:
+#   tsro_keystone_password: "{{ lookup('password', '/dev/null length=32') }}"
+tsro_keystone_password: ""
+tsro_database_password: ""
+
+# Which registered DR site this cloud is. Required -- see
+# roles/tsro/templates/protector.conf.j2 and TSRO's own docs on
+# local_site. Must match exactly what "openstack dr site create" / "openstack
+# dr site list" shows, on BOTH sites.
+tsro_local_site: "CHANGEME-site-name"
+
+# Storage backend: "mock" (default, no array required -- development and
+# functional testing only) or "pure" (Pure Storage FlashArray).
+tsro_storage_driver: "mock"
+
+# Only needed when tsro_storage_driver is "pure". This site's own array is
+# primary here and secondary in the peer site's globals.yml -- the peer's
+# mirrors it. See openstack-site-recovery's deploy/kolla/README.md and
+# generated/labmanager/cinder.conf.tsro-example in the TSRO repo for the
+# matching Cinder-side replication_device and volume-type prerequisites
+# this does NOT configure (Cinder's own config, delivered through
+# Cinder's own node_custom_config, same as every other Kolla add-on).
+#tsro_pure_primary_management_ip: "192.168.1.10"
+#tsro_pure_primary_api_token: "{{ vault_tsro_local_array_token }}"
+#tsro_pure_secondary_management_ip: "192.168.1.11"
+#tsro_pure_secondary_api_token: "{{ vault_tsro_peer_array_token }}"
+#tsro_pure_primary_site_name: "TSR1"
+#tsro_pure_secondary_site_name: "TSR2"
+
+# Only needed once a protection group's primary site can be either site --
+# i.e. essentially always, since failover/test failover run from the
+# DR site, not the primary. Without this, the engine resolves the wrong
+# array's credentials for any group whose primary differs from this
+# site's own local array, silently (see the TSRO repo's bug-fix writeup,
+# "cross-site array config never loads"). One entry per OTHER array pair
+# this site's engine needs to reach.
+#tsro_pure_additional_arrays:
+#  - name: "tsr1"
+#    primary_management_ip: "192.168.1.10"
+#    primary_api_token: "{{ vault_tsro_fa1_token }}"
+#    secondary_management_ip: "192.168.1.11"
+#    secondary_api_token: "{{ vault_tsro_fa2_token }}"
+#    primary_site_name: "TSR1"
+#    secondary_site_name: "TSR2"
+#    cinder_backend_names: "pure-site1"
+
+# Optional: have this role also create the async-replicated Cinder volume
+# type, with the exact extra-specs syntax Cinder's scheduler and the Pure
+# driver need (see roles/tsro/tasks/volume_type.yml for why the syntax,
+# not just the property names, matters). Off by default -- the backend
+# name is per-cloud and this role has no way to discover it.
+#tsro_manage_volume_type: true
+#tsro_volume_type_name: "everpure-async"
+#tsro_volume_type_backend_name: "pure-site1"

@@ -1,0 +1,474 @@
+{% load i18n %}
+{% comment %}
+The replication health panel of one group, loaded by the detail page after
+it renders (HealthView): the live probe of the DR site behind it takes
+seconds, and the rest of the page should not wait for it.
+{% endcomment %}
+<style>
+  /* Cards side by side are as tall as the tallest in their row: Failover
+     Validation grows with its floating IP table, and Transfer Performance
+     beside it used to stop short. Bootstrap 3 columns are floats, so the
+     row becomes a flex container (minus its clearfix pseudo-elements). */
+  .pg-eq-row { display: flex; flex-wrap: wrap; }
+  .pg-eq-row::before, .pg-eq-row::after { display: none; }
+  .pg-eq-row > [class*="col-"] { display: flex; flex-direction: column; }
+  .pg-eq-row > [class*="col-"] > .panel { flex: 1 1 auto; }
+  @media (max-width: 767px) {
+    .pg-eq-row > [class*="col-"] { width: 100%; }
+  }
+</style>
+<!-- Replication Health Section -->
+{% if health_summary %}
+<div class="row">
+  <div class="col-sm-12">
+    <h3>{% trans "Replication Health" %}</h3>
+    <div class="panel panel-default">
+      <div class="panel-body">
+        <!-- Failover Readiness Banner -->
+        <div class="row">
+          <div class="col-sm-12">
+            {% if health_summary.failover_ready %}
+            <div class="alert alert-success">
+              <span class="fa fa-check-circle"></span>
+              <strong>{% trans "Failover Ready" %}</strong> - {{ health_summary.failover_ready_reason }}
+            </div>
+            {% else %}
+            <div class="alert alert-warning">
+              <span class="fa fa-exclamation-triangle"></span>
+              <strong>{% trans "Failover Not Ready" %}</strong> - {{ health_summary.failover_ready_reason }}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="row pg-eq-row">
+          <!-- Link Status -->
+          <div class="col-sm-4">
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <h4 class="panel-title"><i class="fa fa-link"></i> {% trans "Link Status" %}</h4>
+              </div>
+              <div class="panel-body">
+                <dl class="dl-horizontal">
+                  <dt>{% trans "Connected" %}</dt>
+                  <dd>
+                    {% if link_status.connected %}
+                    <span class="label label-success">{% trans "Yes" %}</span>
+                    {% else %}
+                    <span class="label label-danger">{% trans "No" %}</span>
+                    {% endif %}
+                  </dd>
+                  <dt>{% trans "Status" %}</dt>
+                  <dd>
+                    {% if link_status.status == "healthy" or link_status.status == "replicating" %}
+                    <span class="label label-success">{{ link_status.status }}</span>
+                    {% elif link_status.status == "paused" %}
+                    <span class="label label-warning">{{ link_status.status }}</span>
+                    {% else %}
+                    <span class="label label-danger">{{ link_status.status }}</span>
+                    {% endif %}
+                  </dd>
+                  <dt>{% trans "Direction" %}</dt>
+                  <dd>{{ link_status.direction }}</dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+
+          <!-- Replication Metrics (type-specific) -->
+          <div class="col-sm-4">
+            {% if health_summary.replication_type == "active_dr" %}
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <h4 class="panel-title">{% trans "ActiveDR Replication" %}</h4>
+              </div>
+              <div class="panel-body">
+                <dl class="dl-horizontal">
+                  <dt>{% trans "Mode" %}</dt>
+                  <dd><span class="label label-info">{% trans "Continuous" %}</span></dd>
+                  <dt>{% trans "Lag" %}</dt>
+                  <dd>
+                    {% if lag_metrics.lag_seconds == 0 %}
+                    <span class="label label-success">{% trans "Near-zero" %}</span>
+                    {% elif lag_metrics.lag_seconds < 10 %}
+                    <span class="label label-info">{{ lag_metrics.lag_seconds }}s</span>
+                    {% else %}
+                    <span class="label label-warning">{{ lag_metrics.lag_seconds }}s</span>
+                    {% endif %}
+                  </dd>
+                  <dt>{% trans "RPO Compliant" %}</dt>
+                  <dd>
+                    {% if lag_metrics.rpo_compliant %}
+                    <span class="label label-success">{% trans "Yes" %}</span>
+                    {% else %}
+                    <span class="label label-danger">{% trans "No" %}</span>
+                    {% endif %}
+                  </dd>
+                </dl>
+              </div>
+            </div>
+            {% else %}
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <h4 class="panel-title">{% trans "Replication Lag" %}</h4>
+              </div>
+              <div class="panel-body">
+                <dl class="dl-horizontal">
+                  <dt>{% trans "Lag" %}</dt>
+                  <dd>
+                    {{ lag_metrics.lag_seconds }} {% trans "seconds" %}
+                  </dd>
+                  <dt>{% trans "RPO Compliant" %}</dt>
+                  <dd>
+                    {% if lag_metrics.rpo_compliant %}
+                    <span class="label label-success">{% trans "Yes" %}</span>
+                    {% else %}
+                    <span class="label label-danger">{% trans "No" %}</span>
+                    {% endif %}
+                  </dd>
+                  <dt>{% trans "RPO Target" %}</dt>
+                  <dd>{{ lag_metrics.rpo_target_seconds }} {% trans "seconds" %}</dd>
+                  <dt>{% trans "Trend" %}</dt>
+                  <dd>
+                    {% if lag_metrics.trend == "stable" %}
+                    <span class="label label-success">{{ lag_metrics.trend }}</span>
+                    {% elif lag_metrics.trend == "decreasing" %}
+                    <span class="label label-info">{{ lag_metrics.trend }}</span>
+                    {% else %}
+                    <span class="label label-warning">{{ lag_metrics.trend }}</span>
+                    {% endif %}
+                  </dd>
+                </dl>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- Data at Risk / Recovery Points -->
+          <div class="col-sm-4">
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <h4 class="panel-title">{% trans "Data Protection" %}</h4>
+              </div>
+              <div class="panel-body">
+                <dl class="dl-horizontal">
+                  <dt>{% trans "Data at Risk" %}</dt>
+                  <dd>
+                    {% if health_summary.data_at_risk_seconds == 0 %}
+                    <span class="label label-success">{% trans "None" %}</span>
+                    {% elif health_summary.data_at_risk_seconds < 300 %}
+                    <span class="label label-info">{{ health_summary.data_at_risk_seconds }}s</span>
+                    {% elif health_summary.data_at_risk_seconds < 900 %}
+                    <span class="label label-warning">{{ health_summary.data_at_risk_seconds }}s</span>
+                    {% else %}
+                    <span class="label label-danger">{{ health_summary.data_at_risk_seconds }}s</span>
+                    {% endif %}
+                  </dd>
+                  {% if health_summary.replication_type == "active_dr" %}
+                  <dt>{% trans "Recovery Model" %}</dt>
+                  <dd><span class="label label-info">{% trans "Continuous" %}</span></dd>
+                  <dt>{% trans "Snapshots" %}</dt>
+                  <dd>{{ recovery_points_summary.total_count }}</dd>
+                  {% elif health_summary.replication_type == "async" %}
+                  <dt>{% trans "Recovery Points" %}</dt>
+                  <dd>{{ recovery_points_summary.replicated_count }} / {{ recovery_points_summary.total_count }}</dd>
+                  <dt>{% trans "Missed (24h)" %}</dt>
+                  <dd>
+                    {% if recovery_points_summary.missed_in_24h == 0 %}
+                    <span class="label label-success">0</span>
+                    {% else %}
+                    <span class="label label-warning">{{ recovery_points_summary.missed_in_24h }}</span>
+                    {% endif %}
+                  </dd>
+                  {% endif %}
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Transfer Performance -->
+        <div class="row pg-eq-row">
+          <div class="col-sm-6">
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <h4 class="panel-title"><i class="fa fa-exchange"></i> {% trans "Transfer Performance" %}</h4>
+              </div>
+              <div class="panel-body">
+                <dl class="dl-horizontal">
+                  <dt>{% trans "Throughput" %}</dt>
+                  <dd>{{ transfer_metrics.throughput_mbps }} MB/s</dd>
+                  <dt>{% trans "Keeping Up" %}</dt>
+                  <dd>
+                    {% if transfer_metrics.keeping_up %}
+                    <span class="label label-success">{% trans "Yes" %}</span>
+                    {% else %}
+                    <span class="label label-warning">{% trans "No" %}</span>
+                    {% endif %}
+                  </dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+
+          <!-- Failover Validation Details -->
+          <div class="col-sm-6">
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <h4 class="panel-title">{% trans "Failover Validation" %}</h4>
+              </div>
+              <div class="panel-body">
+                {% if failover_validation %}
+                <dl class="dl-horizontal">
+                  <dt>{% trans "Can Failover" %}</dt>
+                  <dd>
+                    {% if failover_validation.can_failover %}
+                    <span class="label label-success">{% trans "Yes" %}</span>
+                    {% else %}
+                    <span class="label label-danger">{% trans "No" %}</span>
+                    {% endif %}
+                  </dd>
+                  {% if failover_validation.warnings %}
+                  <dt>{% trans "Warnings" %}</dt>
+                  <dd>
+                    <ul class="list-unstyled">
+                      {% for warning in failover_validation.warnings %}
+                      <li><span class="text-warning"><i class="fa fa-exclamation-triangle"></i> {{ warning }}</span></li>
+                      {% endfor %}
+                    </ul>
+                  </dd>
+                  {% endif %}
+                  {% if failover_validation.blockers %}
+                  <dt>{% trans "Blockers" %}</dt>
+                  <dd>
+                    <ul class="list-unstyled">
+                      {% for blocker in failover_validation.blockers %}
+                      <li><span class="text-danger"><i class="fa fa-times-circle"></i> {{ blocker }}</span></li>
+                      {% endfor %}
+                    </ul>
+                  </dd>
+                  {% endif %}
+                </dl>
+                {% else %}
+                <p class="text-muted">{% trans "Validation data not available" %}</p>
+                {% endif %}
+                {% if floating_ip_readiness and floating_ip_readiness.findings %}
+                <h5><i class="fa fa-globe"></i> {% trans "Floating IPs" %}
+                  {% if floating_ip_readiness.status == 'ready' %}<span class="label label-success">{% trans "Ready" %}</span>{% elif floating_ip_readiness.status == 'blocked' %}<span class="label label-danger">{% trans "Blocked" %}</span>{% else %}<span class="label label-warning">{% trans "Check" %}</span>{% endif %}
+                </h5>
+                <p class="help-block">{{ floating_ip_readiness.message }}</p>
+                <table class="table table-condensed">
+                  <thead><tr><th>{% trans "VM" %}</th><th>{% trans "Primary" %}</th><th>{% trans "DR" %}</th><th>{% trans "State" %}</th></tr></thead>
+                  <tbody>
+                  {% for f in floating_ip_readiness.findings %}
+                  <tr>
+                    <td>{{ f.member }}</td>
+                    <td><code>{{ f.source|default:"-" }}</code></td>
+                    <td><code>{{ f.target|default:"-" }}</code></td>
+                    <td>{% if f.state == 'pool' %}{% trans "new address" %}{% else %}{{ f.state }}{% endif %}{% if f.reason %}<br><small class="text-muted">{{ f.reason }}</small>{% endif %}</td>
+                  </tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+
+      {% if activedr_storage %}
+      <!-- ActiveDR Pod Topology -->
+      <div class="row">
+        <div class="col-sm-12">
+          <div class="panel panel-default">
+            <div class="panel-heading">
+              <h4 class="panel-title"><i class="fa fa-database"></i> {% trans "ActiveDR Pod Topology" %}</h4>
+            </div>
+            <div class="panel-body">
+              <div class="row pg-eq-row">
+                <!-- Source Pod -->
+                <div class="col-sm-4">
+                  <div class="panel panel-default">
+                    <div class="panel-heading">
+                      <h4 class="panel-title">{% trans "Source Pod" %} ({% trans "Primary" %})</h4>
+                    </div>
+                    <div class="panel-body">
+                      <dl class="dl-horizontal">
+                        <dt>{% trans "Pod" %}</dt>
+                        <dd><code>{{ activedr_storage.source_pod.name }}</code></dd>
+                        <dt>{% trans "Array" %}</dt>
+                        <dd>{{ activedr_storage.source_pod.array_name|default:"—" }}</dd>
+                        <dt>{% trans "Status" %}</dt>
+                        <dd>
+                          {% if activedr_storage.source_pod.promotion_status == "promoted" %}
+                          <span class="label label-success">{% trans "Promoted" %}</span>
+                          {% elif activedr_storage.source_pod.promotion_status == "demoted" %}
+                          <span class="label label-warning">{% trans "Demoted" %}</span>
+                          {% else %}
+                          <span class="label label-default">{{ activedr_storage.source_pod.promotion_status }}</span>
+                          {% endif %}
+                        </dd>
+                      </dl>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Replica Link -->
+                <div class="col-sm-4">
+                  <div class="panel panel-default">
+                    <div class="panel-heading">
+                      <h4 class="panel-title">{% trans "Replica Link" %}</h4>
+                    </div>
+                    <div class="panel-body">
+                      <dl class="dl-horizontal">
+                        <dt>{% trans "Status" %}</dt>
+                        <dd>
+                          {% if activedr_storage.replica_link.status == "replicating" %}
+                          <span class="label label-success">{% trans "Replicating" %}</span>
+                          {% elif activedr_storage.replica_link.status == "baselining" %}
+                          <span class="label label-info">{% trans "Baselining" %}</span>
+                          {% elif activedr_storage.replica_link.status == "paused" %}
+                          <span class="label label-warning">{% trans "Paused" %}</span>
+                          {% elif activedr_storage.replica_link.status == "unhealthy" %}
+                          <span class="label label-danger">{% trans "Unhealthy" %}</span>
+                          {% else %}
+                          <span class="label label-default">{{ activedr_storage.replica_link.status }}</span>
+                          {% endif %}
+                        </dd>
+                        <dt>{% trans "Lag" %}</dt>
+                        <dd>{{ activedr_storage.replica_link.lag_ms }} ms</dd>
+                        <dt>{% trans "Recovery Point" %}</dt>
+                        <dd><small>{{ activedr_storage.replica_link.recovery_point|default:"—" }}</small></dd>
+                      </dl>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Target Pod -->
+                <div class="col-sm-4">
+                  <div class="panel panel-default">
+                    <div class="panel-heading">
+                      <h4 class="panel-title">{% trans "Target Pod" %} ({% trans "Secondary" %})</h4>
+                    </div>
+                    <div class="panel-body">
+                      <dl class="dl-horizontal">
+                        <dt>{% trans "Pod" %}</dt>
+                        <dd><code>{{ activedr_storage.target_pod.name }}</code></dd>
+                        <dt>{% trans "Array" %}</dt>
+                        <dd>{{ activedr_storage.target_pod.array_name|default:"—" }}</dd>
+                        <dt>{% trans "Status" %}</dt>
+                        <dd>
+                          {% if activedr_storage.target_pod.promotion_status == "demoted" %}
+                          <span class="label label-success">{% trans "Demoted" %}</span>
+                          {% elif activedr_storage.target_pod.promotion_status == "promoted" %}
+                          <span class="label label-warning">{% trans "Promoted" %}</span>
+                          {% else %}
+                          <span class="label label-default">{{ activedr_storage.target_pod.promotion_status }}</span>
+                          {% endif %}
+                        </dd>
+                      </dl>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Volumes -->
+              <div class="row">
+                <div class="col-sm-12">
+                  <dl class="dl-horizontal">
+                    <dt>{% trans "Volumes in Pod" %}</dt>
+                    <dd>{{ activedr_storage.volume_count }}
+                      {% if activedr_storage.volumes %}
+                      <small class="text-muted">({{ activedr_storage.volumes|join:", " }})</small>
+                      {% endif %}
+                    </dd>
+                  </dl>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {% elif storage_config and not activedr_storage %}
+      <!-- Periodic Async Storage Configuration -->
+      <div class="row">
+        <div class="col-sm-12">
+          <div class="panel panel-default">
+            <div class="panel-heading">
+              <h4 class="panel-title"><i class="fa fa-database"></i> {% trans "Storage Configuration" %}</h4>
+            </div>
+            <div class="panel-body">
+              <div class="row">
+                <div class="col-sm-4">
+                  <dl class="dl-horizontal">
+                    <dt>{% trans "Pure Storage PG" %}</dt>
+                    <dd><code>{{ storage_config.pure_pg_name }}</code></dd>
+                    <dt>{% trans "Volumes Protected" %}</dt>
+                    <dd>{{ storage_config.volume_count }}
+                      {% if storage_config.volumes %}
+                      <small class="text-muted">({{ storage_config.volumes|join:", " }})</small>
+                      {% endif %}
+                    </dd>
+                    <dt>{% trans "Total Snapshots" %}</dt>
+                    <dd>{{ storage_config.snapshot_count }}</dd>
+                  </dl>
+                </div>
+                <div class="col-sm-4">
+                  <dl class="dl-horizontal">
+                    <dt>{% trans "Replication Schedule" %}</dt>
+                    <dd>
+                      {% if storage_config.replication_enabled %}
+                      <span class="label label-success">{% trans "Enabled" %}</span>
+                      {% trans "every" %} {{ storage_config.replication_frequency }} {% trans "seconds" %}
+                      {% else %}
+                      <span class="label label-warning">{% trans "Disabled" %}</span>
+                      {% endif %}
+                    </dd>
+                    <dt>{% trans "Snapshot Schedule" %}</dt>
+                    <dd>
+                      {% if storage_config.snapshot_enabled %}
+                      <span class="label label-success">{% trans "Enabled" %}</span>
+                      {% trans "every" %} {{ storage_config.snapshot_frequency }} {% trans "seconds" %}
+                      {% else %}
+                      <span class="label label-default">{% trans "Disabled" %}</span>
+                      <small class="text-muted">({% trans "using replication schedule" %})</small>
+                      {% endif %}
+                    </dd>
+                  </dl>
+                </div>
+                <div class="col-sm-4">
+                  <dl class="dl-horizontal">
+                    <dt>{% trans "Source Retention" %}</dt>
+                    <dd>
+                      {% trans "All for" %} {{ storage_config.source_retention_all_for }} {% trans "sec" %},
+                      {{ storage_config.source_retention_per_day }}/{% trans "day for" %} {{ storage_config.source_retention_days }} {% trans "days" %}
+                    </dd>
+                    <dt>{% trans "Target Retention" %}</dt>
+                    <dd>
+                      {% trans "All for" %} {{ storage_config.target_retention_all_for }} {% trans "sec" %},
+                      {{ storage_config.target_retention_per_day }}/{% trans "day for" %} {{ storage_config.target_retention_days }} {% trans "days" %}
+                    </dd>
+                  </dl>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      </div>
+
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="row">
+  <div class="col-sm-12">
+    <div class="alert alert-info">
+      <span class="fa fa-info-circle"></span>
+      {% trans "Replication health data is not available. This may be because the protection group is still being created or the replication policy has not been configured." %}
+    </div>
+  </div>
+</div>
+{% endif %}

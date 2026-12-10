@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Site Failover" %}{% endblock %}
+
+{% block page_header %}
+  {% include "horizon/common/_page_header.html" with title=_("Site Failover") %}
+{% endblock page_header %}
+
+{% block main %}
+<div class="alert alert-danger">
+  <strong>{% trans "Warning:" %}</strong>
+  {% trans "This action will fail over ALL protection groups at this site. This affects all tenants with workloads protected at this site." %}
+</div>
+
+{% include "horizon/common/_workflow.html" %}
+{% endblock %}

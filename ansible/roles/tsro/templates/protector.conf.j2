@@ -1,0 +1,109 @@
+[DEFAULT]
+debug = {{ tsro_logging_debug }}
+use_stderr = true
+state_path = /var/lib/protector
+
+# Which registered DR site this node is. Required -- the service does not
+# infer it, and refuses operations rather than guess when it is wrong.
+# Must match the name this cloud is registered under on both sites with
+# "openstack dr site create" / "openstack dr site list".
+local_site = {{ tsro_local_site }}
+
+rpc_conn_pool_size = 30
+transport_url = {{ rpc_transport_url }}
+
+[oslo_messaging_rabbit]
+rabbit_durable_queues = true
+amqp_durable_queues = true
+{% if rabbit_quorum_queue | default(false) | bool %}
+rabbit_quorum_queue = true
+{% endif %}
+
+[api]
+bind_host = 0.0.0.0
+bind_port = {{ tsro_api_port }}
+workers = {{ openstack_service_workers }}
+
+[database]
+connection = mysql+pymysql://{{ tsro_database_user }}:{{ tsro_database_password }}@{{ tsro_database_address }}/{{ tsro_database_name }}
+
+[engine]
+topic = protector-engine
+
+[keystone_authtoken]
+www_authenticate_uri = {{ keystone_public_url }}
+auth_url = {{ keystone_internal_url }}
+auth_type = password
+project_domain_name = {{ default_project_domain_name | default('Default') }}
+user_domain_name = {{ default_user_domain_name | default('Default') }}
+project_name = service
+username = {{ tsro_keystone_user }}
+password = {{ tsro_keystone_password }}
+memcached_servers = {% for host in groups['memcached'] %}{{ 'api' | kolla_address(host) | put_address_in_context('memcache') }}:{{ memcached_port }}{% if not loop.last %},{% endif %}{% endfor %}
+
+[oslo_policy]
+policy_file = /etc/protector/policy.yaml
+
+[service_credentials]
+auth_url = {{ keystone_internal_url }}
+auth_type = password
+username = {{ tsro_keystone_user }}
+password = {{ tsro_keystone_password }}
+project_name = service
+user_domain_name = {{ default_user_domain_name | default('Default') }}
+project_domain_name = {{ default_project_domain_name | default('Default') }}
+region_name = {{ openstack_region_name }}
+
+default_service_project = service
+default_service_user_domain = {{ default_user_domain_name | default('Default') }}
+default_service_project_domain = {{ default_project_domain_name | default('Default') }}
+
+# Roles delegated by the trust the service creates per tenant. Every role
+# named here must already exist on BOTH sites -- trust creation fails
+# rather than quietly dropping one.
+default_trust_roles = member,dr_operator
+
+[storage]
+storage_driver = {{ tsro_storage_driver | default('mock') }}
+
+{% if tsro_storage_driver | default('mock') == 'pure' %}
+[pure_storage]
+# This site's own array is primary here and secondary in the peer's file;
+# the peer's file mirrors it. Set these four plus the two site names in
+# globals.yml (see tsro_globals.yml) -- a DR operation
+# refuses rather than guess when they are absent, and drives the wrong
+# array when they are inverted.
+primary_management_ip = {{ tsro_pure_primary_management_ip }}
+primary_api_token = {{ tsro_pure_primary_api_token }}
+secondary_management_ip = {{ tsro_pure_secondary_management_ip }}
+secondary_api_token = {{ tsro_pure_secondary_api_token }}
+primary_site_name = {{ tsro_pure_primary_site_name }}
+secondary_site_name = {{ tsro_pure_secondary_site_name }}
+verify_ssl = false
+default_rpo_seconds = {{ tsro_pure_default_rpo_seconds | default(900) }}
+snapshot_interval_seconds = {{ tsro_pure_snapshot_interval_seconds | default(900) }}
+retention_all_for_hours = {{ tsro_pure_retention_all_for_hours | default(24) }}
+retention_per_day = {{ tsro_pure_retention_per_day | default(24) }}
+retention_days = {{ tsro_pure_retention_days | default(7) }}
+
+{% if tsro_pure_additional_arrays is defined and tsro_pure_additional_arrays | length > 0 %}
+# Cross-site array awareness: without this, a DR operation run from the
+# site that is NOT this group's primary silently resolves the wrong
+# array's credentials instead of erroring (see the TSRO repo's bug-fix
+# writeup, "cross-site array config never loads"). Needed on every site
+# once more than one array pair can be a group's primary.
+additional_arrays = {{ tsro_pure_additional_arrays | map(attribute='name') | join(',') }}
+{% for array in tsro_pure_additional_arrays %}
+
+[pure_array:{{ array.name }}]
+primary_management_ip = {{ array.primary_management_ip }}
+primary_api_token = {{ array.primary_api_token }}
+secondary_management_ip = {{ array.secondary_management_ip }}
+secondary_api_token = {{ array.secondary_api_token }}
+primary_site_name = {{ array.primary_site_name }}
+secondary_site_name = {{ array.secondary_site_name }}
+verify_ssl = false
+cinder_backend_names = {{ array.cinder_backend_names }}
+{% endfor %}
+{% endif %}
+{% endif %}

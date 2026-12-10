@@ -1,0 +1,15 @@
+---
+- name: Pulling TSRO images
+  become: true
+  kolla_container:
+    action: "pull_image"
+    common_options: "{{ docker_common_options }}"
+    image: "{{ item.value.image }}"
+    auth_username: "{{ tsro_docker_username }}"
+    auth_password: "{{ tsro_docker_password }}"
+    auth_registry: "{{ tsro_docker_registry }}"
+  when:
+    - inventory_hostname in groups[item.value.group]
+    - item.value.enabled | bool
+  with_dict: "{{ tsro_services }}"
+  tags: tsro

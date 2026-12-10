@@ -1,0 +1,56 @@
+#!/bin/bash
+#
+# Thin wrapper mirroring kolla-ansible's own CLI, scoped to TSRO --
+# "kolla-ansible deploy" becomes "tsro-ansible deploy". Underneath it is
+# exactly one ansible-playbook invocation of tsro_site.yml with
+# kolla_action passed as an extra-var, which is what tsro_site.yml's
+# roles/tsro/tasks/main.yml actually branches on
+# (include_tasks: "{{ kolla_action }}.yml") -- the same mechanism
+# kolla-ansible's own CLI uses for its built-in services, reused here
+# rather than invented fresh.
+#
+# Usage:
+#   tsro-ansible <action> [-i inventory] [ansible-playbook args...]
+#
+# Actions (each maps to roles/tsro/tasks/<action>.yml):
+#   check        Pre-flight checks, read-only
+#   deploy       Full install: Keystone, database, containers
+#   reconfigure  Push config changes, restart only if something changed
+#   upgrade      Pull new images, migrate the schema, recreate containers
+#   stop         Stop both containers
+#
+# Inventory defaults to ../ansible/tsro_inventory.txt merged with
+# /etc/kolla/globals.yml's own multinode inventory if TSRO_INVENTORY is
+# set to it; pass -i explicitly for anything else.
+#
+# Examples:
+#   tsro-ansible deploy -i /etc/kolla/multinode
+#   tsro-ansible reconfigure -i /etc/kolla/multinode --limit controller01
+#   tsro-ansible upgrade -i /etc/kolla/multinode -e tsro_tag=1.0.26
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLAYBOOK="${SCRIPT_DIR}/../ansible/tsro_site.yml"
+
+ACTIONS="check deploy reconfigure upgrade stop"
+
+if [ $# -eq 0 ]; then
+    echo "Usage: tsro-ansible <${ACTIONS// /|}> [ansible-playbook args...]" >&2
+    exit 1
+fi
+
+ACTION="$1"; shift
+
+case " ${ACTIONS} " in
+    *" ${ACTION} "*) ;;
+    *) echo "Unknown action '${ACTION}'. One of: ${ACTIONS}" >&2; exit 1 ;;
+esac
+
+INVENTORY_ARGS=()
+if [ -n "${TSRO_INVENTORY:-}" ]; then
+    INVENTORY_ARGS=(-i "${TSRO_INVENTORY}")
+fi
+
+echo "+ ansible-playbook ${INVENTORY_ARGS[*]} ${PLAYBOOK} -e kolla_action=${ACTION} $*" >&2
+exec ansible-playbook "${INVENTORY_ARGS[@]}" "${PLAYBOOK}" -e "kolla_action=${ACTION}" "$@"

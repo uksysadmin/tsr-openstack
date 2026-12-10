@@ -1,0 +1,38 @@
+---
+# TSRO's own site playbook -- run as a separate ansible-playbook command
+# against the same inventory and kolla-ansible installation kolla-ansible
+# deploy already used, never folded into kolla-ansible's own site.yml.
+# Same shape as the sibling TrilioVault product's own
+# triliovault_site_<version>.yml for exactly that reason: it is the
+# pattern already proven against real Kolla-Ansible clouds, and keeping to
+# it means nothing here can conflict with a future kolla-ansible upgrade
+# touching its own site.yml.
+#
+# Usage (see ../scripts/tsro-ansible for a thin wrapper around this):
+#   ansible-playbook -i tsro_inventory.txt tsro_site.yml -e kolla_action=deploy
+#
+# gather_facts is off throughout: it relies on kolla-ansible's own fact
+# cache from the deploy that already brought this cloud up against the
+# same inventory -- see the sibling product's own CLAUDE.md note on this
+# if templates here ever need an ansible_* fact that looks "missing".
+
+# NOTE: no HAProxy/VIP play (yet). defaults/main.yml declares the haproxy
+# stanza for tsro-api so a future tasks/loadbalancer.yml slots in the same
+# way the sibling TrilioVault product's does, but today's actual TSRO
+# deployments (see openstack-site-recovery's deploy/kolla/install.sh and the labmanager tooling in
+# this repo) are single-controller and address the API by that
+# controller's own IP, not a VIP -- so this is parity with what exists
+# today, not a regression, and is the first thing to add for a
+# multi-controller cloud.
+
+- name: Apply role tsro
+  gather_facts: false
+  hosts:
+    - tsro-api
+    - tsro-engine
+    - '&enable_tsro_True'
+  serial: '{{ kolla_serial | default("0") }}'
+  roles:
+    - { role: tsro,
+        tags: tsro,
+        when: enable_tsro | bool }

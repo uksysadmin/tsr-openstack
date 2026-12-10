@@ -1,0 +1,131 @@
+---
+# TSRO's Horizon dashboard panels. Not part of kolla-ansible's own horizon
+# role, and not baked into any image -- docker-cp'd onto the running
+# horizon container, the same way openstack-site-recovery's deploy/kolla/install.sh's Horizon step
+# does, just as an idempotent-every-run Ansible task instead of a one-shot
+# script.
+#
+# Why this runs every time (deliberately unconditional, changed_when: true
+# throughout, no content diffing): a horizon container is recreated
+# wholesale by ANY kolla-ansible deploy/reconfigure that touches horizon
+# (a new image, a config change, a Kolla upgrade -- any of them), which
+# wipes these docker-cp'd files along with it, since they live only in
+# that container's writable layer. That exact failure mode took down
+# TSRO's dashboard on a real two-site deployment after an unrelated
+# horizon fix for a different product. Running this unconditionally as
+# part of config.yml -- which fires on every deploy and reconfigure --
+# means re-running "tsro-ansible reconfigure" after any horizon change
+# puts TSRO's panels back automatically, rather than needing the manual
+# docker-cp recovery this task replaces. The operation itself is cheap (a
+# handful of small files, one collectstatic run, one restart), so there is
+# no real cost to always reapplying rather than only on a detected change.
+
+- block:
+    - name: Find Horizon's site-packages directory
+      become: true
+      command: >-
+        {{ kolla_container_engine }} exec horizon sh -c
+        "ls -d /var/lib/kolla/venv/lib/python3*/site-packages | head -1"
+      register: tsro_horizon_site_packages
+      changed_when: false
+
+    - name: Stage TSRO's Horizon plugin files on the horizon host
+      become: true
+      copy:
+        src: "horizon/"
+        dest: "/tmp/tsro-horizon-plugin/"
+        mode: "0644"
+        directory_mode: "0755"
+
+    # docker cp nests a directory under an existing destination instead of
+    # replacing it, so the previous copy must be removed first -- the same
+    # reason install.sh's version does this.
+    - name: Remove TSRO's previous Horizon plugin copies
+      become: true
+      command: >-
+        {{ kolla_container_engine }} exec horizon rm -rf
+        {{ tsro_horizon_site_packages.stdout }}/protector_dashboards
+        {{ tsro_horizon_site_packages.stdout }}/triliositerecovery
+        {{ tsro_horizon_site_packages.stdout }}/protectorclient
+      changed_when: true
+
+    - name: Copy TSRO's dashboard package into horizon
+      become: true
+      command: >-
+        {{ kolla_container_engine }} cp
+        /tmp/tsro-horizon-plugin/protector_dashboards
+        horizon:{{ tsro_horizon_site_packages.stdout }}/protector_dashboards
+      changed_when: true
+      notify: Restart horizon container
+
+    # protectormgr.py does "from triliositerecovery.v1 import client" --
+    # the client the dashboard actually imports, not the dashboard package
+    # itself, and the one thing that breaks the panel with an ImportError
+    # if it is ever left out.
+    - name: Copy TSRO's client package into horizon
+      become: true
+      command: >-
+        {{ kolla_container_engine }} cp
+        /tmp/tsro-horizon-plugin/triliositerecovery
+        horizon:{{ tsro_horizon_site_packages.stdout }}/triliositerecovery
+      changed_when: true
+      notify: Restart horizon container
+
+    - name: Copy TSRO's enabled panel files into horizon
+      become: true
+      command: >-
+        {{ kolla_container_engine }} cp
+        /tmp/tsro-horizon-plugin/enabled/{{ item }}
+        horizon:{{ tsro_horizon_site_packages.stdout }}/openstack_dashboard/enabled/{{ item }}
+      loop:
+        - _5010_protector_panel_group.py
+        - _5011_protector_panel.py
+        - _5020_protector_admin_panel_group.py
+        - _5021_protector_admin_panel.py
+      changed_when: true
+      notify: Restart horizon container
+
+    - name: Create TSRO's static image directory inside horizon
+      become: true
+      command: >-
+        {{ kolla_container_engine }} exec horizon mkdir -p
+        {{ tsro_horizon_site_packages.stdout }}/openstack_dashboard/static/protector/img
+      changed_when: true
+
+    - name: Copy TSRO's static images into horizon
+      become: true
+      command: >-
+        {{ kolla_container_engine }} cp
+        /tmp/tsro-horizon-plugin/protector_dashboards/static/protector/img/{{ item }}
+        horizon:{{ tsro_horizon_site_packages.stdout }}/openstack_dashboard/static/protector/img/{{ item }}
+      loop:
+        - triliocircle.png
+        - triliologo.png
+        - purestorage.png
+      changed_when: true
+      notify: Restart horizon container
+
+    - name: Remove staged files from the horizon host
+      become: true
+      file:
+        path: "/tmp/tsro-horizon-plugin"
+        state: absent
+
+    # Always run, not just when the copy tasks above reported changed:
+    # collectstatic's own manifest can drift (another product's horizon
+    # redeploy regenerates it without TSRO's files) independently of
+    # whether TSRO's own files changed this run.
+    - name: Collect static files in horizon
+      become: true
+      command: >-
+        {{ kolla_container_engine }} exec horizon
+        python3 /var/lib/kolla/venv/bin/manage.py collectstatic --noinput
+      changed_when: true
+      notify: Restart horizon container
+  run_once: true
+  delegate_to: "{{ groups['horizon'][0] }}"
+  when:
+    - "'horizon' in groups"
+    - groups['horizon'] | length > 0
+    - enable_horizon | default(true) | bool
+    - tsro_manage_horizon_plugin | default(true) | bool

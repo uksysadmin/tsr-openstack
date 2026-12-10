@@ -1,0 +1,224 @@
+---
+# Trilio Site Recovery for OpenStack (TSRO) -- kolla-ansible role defaults.
+#
+# Targets the kolla_container Ansible module era only (OpenStack Bobcat /
+# 2023.2 onward). TSRO is a new product with no Zed/Antelope install base
+# to carry forward, so unlike roles that must support both kolla_docker and
+# kolla_container with paired task files, this role needs exactly one.
+# Where behaviour genuinely needs to vary by release, it does so with a
+# plain Jinja `when`/`if` inline in the shared tasks/templates below --
+# never a second copy of the file.
+
+project_name: "tsro"
+
+####################
+# Images
+####################
+tsro_docker_registry: "{{ docker_registry }}"
+tsro_docker_namespace: "trilio"
+tsro_docker_registry_insecure: "no"
+tsro_docker_username: ""
+tsro_docker_password: ""
+# Falls back to the global docker_registry when tsro_docker_registry is not
+# overridden, so a globals.yml that never heard of TSRO still gets a
+# sensible (if wrong-namespace) default rather than an undefined-variable
+# failure -- the deploy still fails on the actual image pull, with an error
+# that names the image, not a Jinja traceback three layers removed from it.
+tsro_tag: "{{ openstack_release }}"
+protector_image: "{{ tsro_docker_registry }}/{{ tsro_docker_namespace }}/protector:{{ tsro_tag }}"
+
+####################
+# Services
+####################
+# Both run from the same image; only the entrypoint command differs
+# ("api" vs "engine" -- see openstack-site-recovery's deploy/kolla/entrypoint.sh in the TSRO repo).
+# Controller-only: confirmed against a real two-site deployment that
+# neither process runs, or needs to run, on a compute node.
+tsro_services:
+  tsro-api:
+    container_name: "protector_api"
+    group: "tsro-api"
+    image: "{{ protector_image }}"
+    command: "api"
+    enabled: True
+    privileged: False
+    volumes: "{{ tsro_api_default_volumes }}"
+    dimensions: "{{ tsro_api_dimensions }}"
+    haproxy:
+      tsro_api:
+        enabled: "{{ enable_tsro | default(false) }}"
+        mode: "http"
+        external: false
+        port: "{{ tsro_api_port }}"
+        listen_port: "{{ tsro_api_listen_port }}"
+        tls_backend: "{{ tsro_enable_tls_backend }}"
+      tsro_api_external:
+        enabled: "{{ enable_tsro | default(false) }}"
+        mode: "http"
+        external: true
+        external_fqdn: "{{ kolla_external_fqdn }}"
+        port: "{{ tsro_api_port }}"
+        listen_port: "{{ tsro_api_listen_port }}"
+        tls_backend: "{{ tsro_enable_tls_backend }}"
+  tsro-engine:
+    container_name: "protector_engine"
+    group: "tsro-engine"
+    image: "{{ protector_image }}"
+    command: "engine"
+    enabled: True
+    privileged: False
+    volumes: "{{ tsro_engine_default_volumes }}"
+    dimensions: "{{ tsro_engine_dimensions }}"
+
+tsro_api_dimensions: "{{ default_container_dimensions }}"
+tsro_engine_dimensions: "{{ default_container_dimensions }}"
+
+# Protector's image has its own simple entrypoint (openstack-site-recovery's deploy/kolla/entrypoint.sh
+# in the TSRO repo), not kolla_set_configs -- it expects protector.conf
+# literally at /etc/protector/protector.conf. Mounted straight there rather
+# than through Kolla's config_files staging convention (which nothing in
+# this image reads), deliberately -- the existing image already works
+# exactly this way and forcing it onto kolla_set_configs would mean
+# reworking the Dockerfile for no operational benefit.
+tsro_api_default_volumes:
+  - "{{ node_config_directory }}/tsro-api/:/etc/protector/:ro"
+  - "/etc/localtime:/etc/localtime:ro"
+  - "kolla_logs:/var/log/protector"
+
+tsro_engine_default_volumes:
+  - "{{ node_config_directory }}/tsro-engine/:/etc/protector/:ro"
+  - "/etc/localtime:/etc/localtime:ro"
+  - "kolla_logs:/var/log/protector"
+
+####################
+# Networking / ports
+####################
+tsro_api_port: 8788
+tsro_api_listen_port: "{{ tsro_api_port }}"
+tsro_enable_tls_backend: "{{ kolla_enable_tls_backend | default(false) }}"
+
+tsro_internal_fqdn: "{{ kolla_internal_fqdn }}"
+tsro_external_fqdn: "{{ kolla_external_fqdn }}"
+tsro_internal_endpoint: "{{ internal_protocol }}://{{ tsro_internal_fqdn | put_address_in_context('url') }}:{{ tsro_api_port }}/v1/%(tenant_id)s"
+tsro_public_endpoint: "{{ public_protocol }}://{{ tsro_external_fqdn | put_address_in_context('url') }}:{{ tsro_api_port }}/v1/%(tenant_id)s"
+tsro_admin_endpoint: "{{ tsro_internal_endpoint }}"
+
+####################
+# Keystone
+####################
+openstack_tsro_auth: "{{ openstack_auth }}"
+tsro_keystone_user: "protector"
+
+tsro_service_endpoints:
+  - {'interface': 'internal', 'url': '{{ tsro_internal_endpoint }}'}
+  - {'interface': 'public', 'url': '{{ tsro_public_endpoint }}'}
+  - {'interface': 'admin', 'url': '{{ tsro_admin_endpoint }}'}
+
+tsro_ks_services:
+  - name: "protector"
+    type: "protector"
+    description: "Trilio Site Recovery for OpenStack"
+    endpoints: "{{ tsro_service_endpoints }}"
+
+tsro_ks_users:
+  - project: "service"
+    user: "{{ tsro_keystone_user }}"
+    password: "{{ tsro_keystone_password }}"
+    role: "service"
+
+service_ks_register_domain: "default"
+service_ks_register_retries: 5
+service_ks_register_delay: 10
+
+# Custom DR roles TSRO's policy.yaml checks -- fed into
+# service_ks_register_roles in tasks/register.yml, which creates them
+# cloud-wide with no project/user association. Operators grant them to
+# specific users/projects themselves (see the TSRO repo's testing docs on
+# using a non-admin DR user, never admin, for DR operations).
+tsro_dr_roles:
+  - dr_site_admin
+  - dr_operator
+
+####################
+# Database
+####################
+tsro_database_name: "protector"
+tsro_database_user: "{% if use_preconfigured_databases | default(false) | bool and use_common_mariadb_user | default(false) | bool %}{{ database_user }}{% else %}protector{% endif %}"
+tsro_database_address: "{{ database_address | put_address_in_context('url') }}:{{ database_port }}"
+
+tsro_db_details:
+  - group_name: "tsro-api"
+    database_name: "{{ tsro_database_name }}"
+    database_user: "{{ tsro_database_user }}"
+    database_password: "{{ tsro_database_password }}"
+    database_address: "{{ tsro_database_address }}"
+
+# Falls back to database_user when ProxySQL is not enabled (older/simpler
+# deployments) -- same convention used elsewhere in this repo's other
+# OpenStack add-on (see trilio-cfg-scripts/kolla-ansible).
+tsro_database_shard_root_user: "{% if enable_proxysql | default(false) | bool %}root_shard_{{ tsro_database_shard_id }}{% else %}{{ database_user }}{% endif %}"
+tsro_database_shard_id: "{{ mariadb_default_database_shard_id | default(0) | int }}"
+
+####################
+# Policy / storage -- documented prerequisites, not managed by this role
+####################
+# TSRO needs a Cinder policy.yaml override (volume_manage/volume_unmanage/
+# services:index/type_get/type_get_all -> admin_or_owner) and, for Pure
+# Storage, a replication_device entry in cinder-volume.conf plus a volume
+# type with the exact extra-specs syntax Cinder and the Pure driver parse
+# literally: replication_enabled='<is> True', replication_type='<in> async'
+# (plain 'True'/'async' without the operator prefix fails scheduling silently).
+# Deliberately NOT applied by this role: both are Cinder's own
+# configuration, delivered through Cinder's own node_custom_config
+# mechanism, the same way any other Kolla add-on's storage prerequisites
+# are -- not by one role reaching into another service's containers.
+tsro_manage_volume_type: false
+tsro_volume_type_name: "everpure-async"
+tsro_volume_type_backend_name: ""
+tsro_volume_type_replication_peer_name: ""
+
+####################
+# Horizon dashboard
+####################
+# True by default, unlike tsro_manage_volume_type above: this is TSRO's
+# own dashboard, not a cross-cutting change to another service's config,
+# so there is no reason to make an operator opt in. Set false only if
+# horizon is not deployed at all, or another mechanism already manages
+# this (see tasks/horizon.yml for why this runs on every deploy and
+# reconfigure, not just the first install).
+tsro_manage_horizon_plugin: true
+
+####################
+# Config
+####################
+tsro_logging_debug: "{{ openstack_logging_debug | default(false) }}"
+tsro_local_site: ""
+
+# "mock" needs nothing below; "pure" requires the six primary_*/secondary_*
+# /site_name values (no defaults given deliberately -- protector.conf.j2
+# only renders the [pure_storage] section when tsro_storage_driver is
+# "pure", so an incomplete pure setup fails at render time, naming the
+# missing variable, rather than deploying a protector.conf with no
+# local_site/array configured at all).
+tsro_storage_driver: "mock"
+# tsro_pure_primary_management_ip: ""
+# tsro_pure_primary_api_token: ""
+# tsro_pure_secondary_management_ip: ""
+# tsro_pure_secondary_api_token: ""
+# tsro_pure_primary_site_name: ""
+# tsro_pure_secondary_site_name: ""
+
+# Peer-array awareness for every site beyond a simple two-site pair where
+# this site is always primary -- see the [pure_storage] comment above and
+# the TSRO repo's bug-fix writeup. Each entry becomes one
+# [pure_array:<name>] section.
+# tsro_pure_additional_arrays:
+#   - name: "tsr1"
+#     primary_management_ip: "192.168.1.10"
+#     primary_api_token: "{{ vault_tsro_fa1_token }}"
+#     secondary_management_ip: "192.168.1.11"
+#     secondary_api_token: "{{ vault_tsro_fa2_token }}"
+#     primary_site_name: "TSR1"
+#     secondary_site_name: "TSR2"
+#     cinder_backend_names: "pure-site1"
+tsro_pure_additional_arrays: []

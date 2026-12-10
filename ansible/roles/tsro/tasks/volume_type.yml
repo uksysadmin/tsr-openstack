@@ -1,0 +1,71 @@
+---
+# Optional: create the async-replicated Cinder volume type with the exact
+# extra-specs syntax TSRO needs. Opt-in (tsro_manage_volume_type: true) --
+# off by default because the backend name and replication peer are
+# per-cloud facts this role has no way to discover on its own.
+#
+# Both extra-specs values below are the two concrete mistakes that made a
+# volume type silently unschedulable in the exercise that found them (see
+# the TSRO repo's bug-fix writeup): Cinder's scheduler and the Pure
+# driver's own parser both do LITERAL string matching, so
+# replication_enabled='True' and replication_type='async' -- without the
+# '<is> '/'<in> ' operator prefix -- are simply never true, with no error
+# that says why.
+
+- name: Check if the TSRO volume type already exists
+  become: true
+  command: >-
+    {{ kolla_container_engine }} exec
+    -e OS_AUTH_URL={{ openstack_tsro_auth.auth_url }}
+    -e OS_USERNAME={{ openstack_tsro_auth.username }}
+    -e OS_PASSWORD={{ openstack_tsro_auth.password }}
+    -e OS_PROJECT_NAME={{ openstack_tsro_auth.project_name }}
+    -e OS_USER_DOMAIN_NAME={{ openstack_tsro_auth.user_domain_name }}
+    -e OS_PROJECT_DOMAIN_NAME={{ openstack_tsro_auth.domain_name }}
+    -e OS_IDENTITY_API_VERSION=3
+    kolla_toolbox openstack volume type show {{ tsro_volume_type_name }}
+  register: tsro_vt_check
+  failed_when: false
+  changed_when: false
+  run_once: true
+  delegate_to: "{{ groups['tsro-api'][0] }}"
+
+- name: Create the TSRO volume type
+  become: true
+  command: >-
+    {{ kolla_container_engine }} exec
+    -e OS_AUTH_URL={{ openstack_tsro_auth.auth_url }}
+    -e OS_USERNAME={{ openstack_tsro_auth.username }}
+    -e OS_PASSWORD={{ openstack_tsro_auth.password }}
+    -e OS_PROJECT_NAME={{ openstack_tsro_auth.project_name }}
+    -e OS_USER_DOMAIN_NAME={{ openstack_tsro_auth.user_domain_name }}
+    -e OS_PROJECT_DOMAIN_NAME={{ openstack_tsro_auth.domain_name }}
+    -e OS_IDENTITY_API_VERSION=3
+    kolla_toolbox openstack volume type create {{ tsro_volume_type_name }}
+  run_once: true
+  delegate_to: "{{ groups['tsro-api'][0] }}"
+  when: tsro_vt_check.rc != 0
+
+- name: Set the TSRO volume type's extra specs
+  become: true
+  command: >-
+    {{ kolla_container_engine }} exec
+    -e OS_AUTH_URL={{ openstack_tsro_auth.auth_url }}
+    -e OS_USERNAME={{ openstack_tsro_auth.username }}
+    -e OS_PASSWORD={{ openstack_tsro_auth.password }}
+    -e OS_PROJECT_NAME={{ openstack_tsro_auth.project_name }}
+    -e OS_USER_DOMAIN_NAME={{ openstack_tsro_auth.user_domain_name }}
+    -e OS_PROJECT_DOMAIN_NAME={{ openstack_tsro_auth.domain_name }}
+    -e OS_IDENTITY_API_VERSION=3
+    kolla_toolbox openstack volume type set {{ tsro_volume_type_name }}
+    --property volume_backend_name={{ tsro_volume_type_backend_name }}
+    --property replication_enabled='<is> True'
+    --property replication_type='<in> async'
+  # Always re-applied, not gated on the create task above: idempotent, and
+  # it is exactly how an existing-but-wrongly-created type (plain 'True'/
+  # 'async', the silent-failure case this task exists to prevent) gets
+  # corrected on a re-run rather than left broken forever.
+  run_once: true
+  delegate_to: "{{ groups['tsro-api'][0] }}"
+  register: tsro_vt_set
+  changed_when: "'FAILED' not in tsro_vt_set.stdout | default('')"

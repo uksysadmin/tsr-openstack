@@ -1,0 +1,15 @@
+---
+# Unlike deploy/reconfigure, a new image with identical rendered config
+# produces no config.yml diff and so would never notify a restart handler
+# -- upgrade therefore recreates the containers unconditionally once the
+# new image is pulled and the schema is current, rather than relying on
+# the config-change notify path the other two actions use.
+
+- include_tasks: pull.yml
+
+- include_tasks: bootstrap_service.yml
+  when:
+    - inventory_hostname in groups['tsro-api']
+    - not tsro_skip_db | default(false) | bool
+
+- include_tasks: deploy-containers.yml

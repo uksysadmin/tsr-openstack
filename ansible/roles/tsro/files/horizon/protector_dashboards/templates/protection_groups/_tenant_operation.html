@@ -1,0 +1,14 @@
+{% extends 'horizon/common/_workflow.html' %}
+{% load i18n %}
+{% comment %}
+With no group this site can start, or the groups not readable, there is
+nothing to submit: offer Close only. The dialog still lists every group
+with why it is skipped, so the operator learns where to go instead.
+{% endcomment %}
+{% block modal-footer %}
+  {% if not workflow.offer_submit %}
+    {% if modal %}<a class="btn btn-primary cancel">{% trans "Close" %}</a>{% endif %}
+  {% else %}
+    {{ block.super }}
+  {% endif %}
+{% endblock %}

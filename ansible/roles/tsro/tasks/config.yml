@@ -1,0 +1,64 @@
+---
+- name: Ensuring TSRO config directories exist
+  become: true
+  file:
+    path: "{{ node_config_directory }}/{{ item.key }}"
+    state: "directory"
+    owner: "{{ config_owner_user }}"
+    group: "{{ config_owner_group }}"
+    mode: "0770"
+  when:
+    - inventory_hostname in groups[item.value.group]
+    - item.value.enabled | bool
+  with_dict: "{{ tsro_services }}"
+
+- name: Copying protector.conf
+  become: true
+  vars:
+    service_name: "{{ item.key }}"
+    service: "{{ item.value }}"
+  template:
+    src: "protector.conf.j2"
+    dest: "{{ node_config_directory }}/{{ item.key }}/protector.conf"
+    mode: "0660"
+  register: tsro_conf
+  when:
+    - inventory_hostname in groups[item.value.group]
+    - item.value.enabled | bool
+  with_dict: "{{ tsro_services }}"
+  notify:
+    - "Restart {{ item.key }} container"
+
+- name: Copying policy.yaml
+  become: true
+  copy:
+    src: "policy.yaml"
+    dest: "{{ node_config_directory }}/{{ item.key }}/policy.yaml"
+    mode: "0660"
+  when:
+    - inventory_hostname in groups[item.value.group]
+    - item.value.enabled | bool
+  with_dict: "{{ tsro_services }}"
+  notify:
+    - "Restart {{ item.key }} container"
+
+- name: Copying api-paste.ini
+  become: true
+  copy:
+    src: "api-paste.ini"
+    dest: "{{ node_config_directory }}/{{ item.key }}/api-paste.ini"
+    mode: "0660"
+  when:
+    - inventory_hostname in groups[item.value.group]
+    - item.value.enabled | bool
+  with_dict: "{{ tsro_services }}"
+  notify:
+    - "Restart {{ item.key }} container"
+
+# No config.json / kolla_set_configs step: protector's image has its own
+# simple entrypoint (openstack-site-recovery's deploy/kolla/entrypoint.sh) that reads
+# /etc/protector/protector.conf directly -- the volume mount above already
+# puts every file this task would otherwise stage exactly where the
+# container expects it. See defaults/main.yml for why.
+
+- include_tasks: horizon.yml

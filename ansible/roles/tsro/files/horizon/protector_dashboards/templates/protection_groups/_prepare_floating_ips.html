@@ -1,0 +1,14 @@
+{% extends 'horizon/common/_workflow.html' %}
+{% load i18n %}
+{% comment %}
+With nothing to allocate, or when the preview failed (the DR site did not
+answer, say), there is nothing to submit: offer Close only, so the operator
+is not sent through a submit that cannot do anything.
+{% endcomment %}
+{% block modal-footer %}
+  {% if not workflow.offer_submit %}
+    {% if modal %}<a class="btn btn-primary cancel">{% trans "Close" %}</a>{% endif %}
+  {% else %}
+    {{ block.super }}
+  {% endif %}
+{% endblock %}

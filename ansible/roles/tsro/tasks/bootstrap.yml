@@ -1,0 +1,82 @@
+---
+- name: Create database for TSRO
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: mysql_db
+    module_args:
+      login_host: "{{ database_address }}"
+      login_port: "{{ database_port }}"
+      login_user: "{{ tsro_database_shard_root_user }}"
+      login_password: "{{ database_password }}"
+      name: "{{ item.database_name }}"
+      encoding: "utf8"
+  run_once: True
+  delegate_to: "{{ groups[item.group_name][0] }}"
+  with_items: "{{ tsro_db_details }}"
+  when:
+    - not use_preconfigured_databases | bool
+
+- name: Create TSRO database user and set permissions
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: mysql_user
+    module_args:
+      login_host: "{{ database_address }}"
+      login_port: "{{ database_port }}"
+      login_user: "{{ tsro_database_shard_root_user }}"
+      login_password: "{{ database_password }}"
+      name: "{{ item.database_user }}"
+      password: "{{ item.database_password }}"
+      host: "%"
+      priv: "{{ item.database_name }}.*:ALL"
+      append_privs: "yes"
+  run_once: True
+  delegate_to: "{{ groups[item.group_name][0] }}"
+  with_items: "{{ tsro_db_details }}"
+  when:
+    - not use_preconfigured_databases | bool
+
+# ProxySQL fronts MariaDB on the same port the application uses, so an
+# application-level user not registered there is invisible to it even
+# though mysql_user above created it directly on the backend -- a gap
+# openstack-site-recovery's deploy/kolla/install.sh's hand-rolled version hit and fixed the same way.
+- name: Register TSRO database user in ProxySQL
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: community.mysql.mysql_query
+    module_args:
+      login_host: "{{ database_address }}"
+      login_port: "{{ proxysql_admin_port | default(6032) }}"
+      login_user: "{{ proxysql_login_user | default('kolla-admin') }}"
+      login_password: "{{ proxysql_admin_password }}"
+      query: >-
+        REPLACE INTO mysql_users
+        (username, password, default_hostgroup, max_connections)
+        VALUES ('{{ item.database_user }}', '{{ item.database_password }}',
+        {{ tsro_database_shard_id | default(0) }}, 10000)
+  with_items: "{{ tsro_db_details }}"
+  run_once: True
+  delegate_to: "{{ groups[item.group_name][0] }}"
+  when:
+    - enable_proxysql | default(false) | bool
+    - not use_preconfigured_databases | bool
+
+- name: Load ProxySQL runtime config
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: community.mysql.mysql_query
+    module_args:
+      login_host: "{{ database_address }}"
+      login_port: "{{ proxysql_admin_port | default(6032) }}"
+      login_user: "{{ proxysql_login_user | default('kolla-admin') }}"
+      login_password: "{{ proxysql_admin_password }}"
+      query: "LOAD MYSQL USERS TO RUNTIME"
+  run_once: True
+  delegate_to: "{{ groups[tsro_db_details[0].group_name][0] }}"
+  when:
+    - enable_proxysql | default(false) | bool
+    - not use_preconfigured_databases | bool

@@ -1,0 +1,22 @@
+---
+# Keystone registration. The service-ks-register role (shipped with
+# kolla-ansible itself, the same one every built-in service uses) handles
+# the service/endpoint/user triad idempotently -- "show, create only if
+# missing" -- the exact pattern openstack-site-recovery's deploy/kolla/install.sh's hand-rolled bash
+# version re-implements; this gets it for free and for consistency with
+# every other service's Keystone bootstrap on this cloud.
+#
+# service_ks_register_roles creates arbitrary named roles with no
+# project/user association -- exactly what TSRO's own dr_site_admin/
+# dr_operator roles are: cloud-wide roles its policy.yaml checks for, that
+# operators then grant to specific users/projects themselves (see the
+# TSRO repo's testing docs on using a non-admin DR user, never admin).
+
+- import_role:
+    name: service-ks-register
+  vars:
+    service_ks_register_auth: "{{ openstack_tsro_auth }}"
+    service_ks_register_services: "{{ tsro_ks_services }}"
+    service_ks_register_users: "{{ tsro_ks_users }}"
+    service_ks_register_roles: "{{ tsro_dr_roles }}"
+  tags: tsro-register

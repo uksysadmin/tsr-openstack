@@ -1,0 +1,148 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Site Operation Details" %}{% endblock %}
+
+{% block page_header %}
+  {% include "horizon/common/_page_header.html" with title=_("Site Operation Details") %}
+{% endblock page_header %}
+
+{% block main %}
+{% if error %}
+<div class="alert alert-danger">
+  <strong>{% trans "Error:" %}</strong> {{ error }}
+</div>
+{% elif operation %}
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="detail">
+      <dl class="dl-horizontal">
+        <dt>{% trans "Operation ID" %}</dt>
+        <dd>{{ operation.id }}</dd>
+
+        <dt>{% trans "Site" %}</dt>
+        <dd>{{ operation.site_name|default:operation.site_id }}</dd>
+
+        <dt>{% trans "Type" %}</dt>
+        <dd>{{ operation.operation_type }}</dd>
+
+        <dt>{% trans "Status" %}</dt>
+        <dd>
+          {% if operation.status == 'completed' %}
+            <span class="label label-success">{{ operation.status }}</span>
+          {% elif operation.status == 'failed' %}
+            <span class="label label-danger">{{ operation.status }}</span>
+          {% elif operation.status == 'partial_success' %}
+            <span class="label label-warning">{{ operation.status }}</span>
+          {% elif operation.status == 'running' %}
+            <span class="label label-info">{{ operation.status }}</span>
+          {% else %}
+            <span class="label label-default">{{ operation.status }}</span>
+          {% endif %}
+        </dd>
+
+        <dt>{% trans "Progress" %}</dt>
+        <dd>
+          <div class="progress" style="margin-bottom: 0; max-width: 300px;">
+            <div class="progress-bar {% if operation.status == 'completed' %}progress-bar-success{% elif operation.status == 'failed' %}progress-bar-danger{% elif operation.status == 'partial_success' %}progress-bar-warning{% else %}progress-bar-info{% endif %}"
+                 role="progressbar"
+                 aria-valuenow="{{ operation.progress }}"
+                 aria-valuemin="0"
+                 aria-valuemax="100"
+                 style="width: {{ operation.progress }}%;">
+              {{ operation.progress }}%
+            </div>
+          </div>
+        </dd>
+
+        <dt>{% trans "Protection Groups" %}</dt>
+        <dd>{{ operation.completed_count }} / {{ operation.total_protection_groups }} completed
+            {% if operation.failed_count > 0 %}
+              <span class="text-danger">({{ operation.failed_count }} failed)</span>
+            {% endif %}
+        </dd>
+
+        <dt>{% trans "Started At" %}</dt>
+        <dd>{{ operation.started_at|default:"N/A" }}</dd>
+
+        <dt>{% trans "Completed At" %}</dt>
+        <dd>{{ operation.completed_at|default:"In Progress" }}</dd>
+
+        <dt>{% trans "Initiated By" %}</dt>
+        <dd>{{ operation.initiated_by|default:"N/A" }}</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+
+{% if child_operations %}
+<div class="row" style="margin-top: 20px;">
+  <div class="col-sm-12">
+    <h3>{% trans "Protection Group Operations" %}</h3>
+    <table class="table table-striped table-bordered">
+      <thead>
+        <tr>
+          <th>{% trans "PG ID" %}</th>
+          <th>{% trans "Status" %}</th>
+          <th>{% trans "Progress" %}</th>
+          <th>{% trans "Started" %}</th>
+          <th>{% trans "Completed" %}</th>
+          <th>{% trans "Error" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for op in child_operations %}
+        <tr>
+          <td>{{ op.protection_group_id|truncatechars:12 }}</td>
+          <td>
+            {% if op.status == 'completed' %}
+              <span class="label label-success">{{ op.status }}</span>
+            {% elif op.status == 'failed' %}
+              <span class="label label-danger">{{ op.status }}</span>
+            {% elif op.status == 'running' %}
+              <span class="label label-info">{{ op.status }}</span>
+            {% else %}
+              <span class="label label-default">{{ op.status }}</span>
+            {% endif %}
+          </td>
+          <td>{{ op.progress }}%</td>
+          <td>{{ op.started_at|default:"N/A" }}</td>
+          <td>{{ op.completed_at|default:"-" }}</td>
+          <td class="text-danger">{{ op.error_message|default:"-" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if error_summary %}
+<div class="row" style="margin-top: 20px;">
+  <div class="col-sm-12">
+    <h3>{% trans "Error Summary" %}</h3>
+    <div class="alert alert-danger">
+      <ul>
+        {% for err in error_summary %}
+        <li><strong>{{ err.pg_name|default:err.pg_id }}</strong>: {{ err.error }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% else %}
+<div class="alert alert-warning">
+  {% trans "Operation not found." %}
+</div>
+{% endif %}
+
+<div class="row" style="margin-top: 20px;">
+  <div class="col-sm-12">
+    <a href="{% url 'horizon:admin:dr_admin:index' %}" class="btn btn-default">
+      {% trans "Back to DR Administration" %}
+    </a>
+  </div>
+</div>
+{% endblock %}

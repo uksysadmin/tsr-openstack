@@ -1,0 +1,255 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+{% block title %}{% trans "Site Recovery Administration" %}{% endblock %}
+
+{% block page_header %}
+<div class="page-header" style="display: flex; align-items: center; justify-content: space-between;">
+  <h1>{% trans "Site Recovery Administration" %}</h1>
+  <div>
+    <img src="{% static 'protector/img/triliologo.svg' %}" alt="Trilio" style="height: 36px; margin-right: 25px;">
+    <img src="{% static 'protector/img/purestorage.png' %}" alt="Pure Storage" style="height: 36px;">
+  </div>
+</div>
+{% endblock page_header %}
+
+{% block main %}
+
+{% for alert in site_alerts %}
+<div class="row">
+  <div class="col-sm-12">
+    <div class="alert alert-{{ alert.level }}">
+      <i class="fa fa-{% if alert.level == 'danger' %}exclamation-circle{% else %}exclamation-triangle{% endif %}"></i>
+      {{ alert.message }}
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+{% if storage_arrays %}
+<!-- Storage Arrays Overview -->
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-primary">
+      <div class="panel-heading">
+        <h4 class="panel-title"><i class="fa fa-database"></i> {% trans "Storage Arrays" %}</h4>
+      </div>
+      <div class="panel-body">
+        <div class="row">
+          {% for array in storage_arrays %}
+          <div class="col-sm-6">
+            <div class="panel panel-default">
+              <div class="panel-heading">
+                <strong>{{ array.name }}</strong>
+                <span class="label label-{% if array.role == 'primary' %}success{% else %}info{% endif %} pull-right">
+                  {{ array.role }}
+                </span>
+              </div>
+              <div class="panel-body">
+                {% if array.error %}
+                <div class="alert alert-danger">{{ array.error }}</div>
+                {% else %}
+                <dl class="dl-horizontal" style="margin-bottom: 0;">
+                  <dt>{% trans "Management IP" %}</dt>
+                  <dd>{{ array.management_ip }}</dd>
+                  <dt>{% trans "Version" %}</dt>
+                  <dd>{{ array.version|default:"-" }}</dd>
+                  {% if array.capacity %}
+                  <dt>{% trans "Physical Used" %}</dt>
+                  <dd>{{ array.capacity.total_physical|filesizeformat }}</dd>
+                  <dt>{% trans "Provisioned" %}</dt>
+                  <dd>{{ array.capacity.total_provisioned|filesizeformat }}</dd>
+                  <dt>{% trans "Data Reduction" %}</dt>
+                  <dd>{{ array.capacity.data_reduction|default:"-" }}x</dd>
+                  {% endif %}
+                </dl>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        {% if storage_connections %}
+        <h5><i class="fa fa-exchange"></i> {% trans "Array Connections" %}</h5>
+        <table class="table table-condensed table-bordered" style="margin-bottom: 10px;">
+          <thead>
+            <tr><th>{% trans "From" %}</th><th>{% trans "Target" %}</th><th>{% trans "Status" %}</th><th>{% trans "Type" %}</th></tr>
+          </thead>
+          <tbody>
+            {% for conn in storage_connections %}
+            <tr>
+              <td>{{ conn.from_array }}</td>
+              <td>{{ conn.name }}</td>
+              <td>
+                {% if conn.status == 'connected' %}
+                <span class="label label-success">{{ conn.status }}</span>
+                {% else %}
+                <span class="label label-warning">{{ conn.status }}</span>
+                {% endif %}
+              </td>
+              <td>{{ conn.type|default:"-" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+
+        <h5><i class="fa fa-shield"></i> {% trans "Protection Groups and Pods on the Arrays" %}</h5>
+        <p class="help-block">{% blocktrans %}Site Recovery's storage on every array: Pure protection groups (async) and ActiveDR pods, with the protection group that owns each. Orphaned storage is named like Site Recovery's but owned by no protection group -- usually something a failed delete left behind. "Show All Storage" adds everything else on the arrays.{% endblocktrans %}</p>
+        {{ storage_groups_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title"><i class="fa fa-globe"></i> {% trans "DR Sites" %}</h4>
+      </div>
+      <div class="panel-body">
+        {{ sites_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row" id="site-operations-section" style="display: none;">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title"><i class="fa fa-bolt"></i> {% trans "Site Operations" %}</h4>
+      </div>
+      <div class="panel-body">
+        <div class="alert alert-info" id="auto-refresh-notice" style="display: none;">
+          <i class="fa fa-refresh fa-spin"></i>
+          {% trans "Site operation in progress. Auto-refreshing every 10 seconds..." %}
+          <button type="button" class="btn btn-xs btn-default" onclick="location.reload();">
+            {% trans "Refresh Now" %}
+          </button>
+        </div>
+        {{ site_operations_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title"><i class="fa fa-exchange"></i> {% trans "Tenant Mappings" %}</h4>
+      </div>
+      <div class="panel-body">
+        {{ tenant_mappings_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title"><i class="fa fa-shield"></i> {% trans "Protection Groups" %}</h4>
+      </div>
+      <div class="panel-body">
+        {{ all_protection_groups_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-sm-12">
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title"><i class="fa fa-history"></i> {% trans "Recent DR Operations" %}</h4>
+      </div>
+      <div class="panel-body">
+        {{ recent_operations_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Usage Summary & Report Download -->
+<div class="row">
+  <div class="col-sm-12">
+    {# A link, not a table. The audit probes both arrays live, and this #}
+    {# page renders on every visit to DR Admin.                         #}
+    <div class="row" style="margin-bottom: 15px;">
+      <div class="col-sm-12">
+        <a href="{% url 'horizon:admin:dr_admin:replication_audit' %}"
+           class="btn btn-default">
+          <i class="fa fa-search"></i>
+          {% trans "Replication Audit" %}
+        </a>
+        <span class="text-muted" style="margin-left: 8px;">
+          {% trans "What the arrays replicate that no protection group accounts for. Queries the arrays, so it runs only when asked." %}
+        </span>
+      </div>
+    </div>
+
+    <div class="panel panel-default">
+      <div class="panel-heading" style="display: flex; align-items: center; justify-content: space-between;">
+        <h4 class="panel-title" style="margin: 0;">
+          <i class="fa fa-bar-chart"></i> {% trans "Usage Summary (Per Tenant)" %}
+        </h4>
+        <div class="btn-group">
+          <a href="{% url 'horizon:admin:dr_admin:download_usage_report' %}?period=monthly"
+             class="btn btn-sm btn-default">
+            <i class="fa fa-file-pdf-o"></i> {% trans "Monthly PDF" %}
+          </a>
+          <a href="{% url 'horizon:admin:dr_admin:download_usage_report' %}?period=quarterly"
+             class="btn btn-sm btn-default">
+            <i class="fa fa-file-pdf-o"></i> {% trans "Quarterly PDF" %}
+          </a>
+          <a href="{% url 'horizon:admin:dr_admin:download_usage_report' %}?period=annual"
+             class="btn btn-sm btn-default">
+            <i class="fa fa-file-pdf-o"></i> {% trans "Annual PDF" %}
+          </a>
+        </div>
+      </div>
+      <div class="panel-body">
+        {{ usage_summary_table.render }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var operationsTable = document.querySelector('#site_operations');
+  if (operationsTable) {
+    var rows = operationsTable.querySelectorAll('tbody tr');
+    var hasData = false;
+    var hasRunningOps = false;
+
+    rows.forEach(function(row) {
+      if (row.querySelector('.empty')) return;
+      hasData = true;
+      var statusCell = row.querySelector('td:nth-child(3)');
+      if (statusCell) {
+        var status = statusCell.textContent.trim().toLowerCase();
+        if (status === 'running' || status === 'pending') {
+          hasRunningOps = true;
+          row.style.backgroundColor = '#fff3cd';
+        }
+      }
+    });
+
+    if (hasData) {
+      document.getElementById('site-operations-section').style.display = '';
+    }
+    if (hasRunningOps) {
+      document.getElementById('auto-refresh-notice').style.display = 'block';
+      setTimeout(function() { location.reload(); }, 10000);
+    }
+  }
+})();
+</script>
+{% endblock %}

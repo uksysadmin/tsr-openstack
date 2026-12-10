@@ -1,0 +1,15 @@
+# TSRO inventory groups -- appended to (or merged with) the same inventory
+# file kolla-ansible itself deploys from. Confirmed against a real
+# two-site deployment: neither service runs, or needs to run, on a compute
+# node.
+#
+# If your kolla-ansible inventory already has a [control] group (the
+# normal case), these need no edits at all -- just append this file's
+# contents to that inventory, or pass both files to ansible-playbook with
+# -i (Ansible merges inventory sources).
+
+[tsro-api:children]
+control
+
+[tsro-engine:children]
+control

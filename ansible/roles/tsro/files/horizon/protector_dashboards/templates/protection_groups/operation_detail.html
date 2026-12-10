@@ -1,0 +1,373 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Operation Details" %}{% endblock %}
+
+{% block page_header %}
+  {% include "horizon/common/_page_header.html" with title=_("Operation Details") %}
+{% endblock page_header %}
+
+{% block main %}
+<div class="row">
+  <div class="col-sm-12">
+    {% if operation %}
+    <div class="detail">
+      <!-- Status Banner -->
+      <div class="alert alert-{{ status_class }}">
+        <span class="fa {% if status == 'completed' %}fa-check-circle{% elif status == 'in_progress' %}fa-spinner fa-spin{% elif status == 'failed' %}fa-times-circle{% else %}fa-exclamation-triangle{% endif %}"></span>
+        <strong>{{ operation_type }}</strong> - {{ status|title }}
+        {% if progress and status == 'in_progress' %}
+        <span class="pull-right">{{ progress }}</span>
+        {% endif %}
+      </div>
+
+      <!-- Basic Info -->
+      <div class="panel panel-default">
+        <div class="panel-heading">
+          <h4 class="panel-title">{% trans "Operation Information" %}</h4>
+        </div>
+        <div class="panel-body">
+          <dl class="dl-horizontal">
+            <dt>{% trans "Operation ID" %}</dt>
+            <dd><code>{{ operation.id }}</code></dd>
+            <dt>{% trans "Type" %}</dt>
+            <dd>{{ operation_type }}</dd>
+            <dt>{% trans "Status" %}</dt>
+            <dd>
+              {% if status == 'completed' %}
+              <span class="label label-success">{{ status }}</span>
+              {% elif status == 'in_progress' %}
+              <span class="label label-info">{{ status }}</span>
+              {% elif status == 'failed' %}
+              <span class="label label-danger">{{ status }}</span>
+              {% else %}
+              <span class="label label-warning">{{ status }}</span>
+              {% endif %}
+            </dd>
+            <dt>{% trans "Progress" %}</dt>
+            <dd>
+              <div class="progress" style="margin-bottom:0; min-width:200px; display:inline-block; vertical-align:middle; width:60%;">
+                <div class="progress-bar progress-bar-{% if status == 'failed' %}danger{% elif progress == 100 %}success{% else %}info progress-bar-striped active{% endif %}"
+                     role="progressbar" style="width:{{ progress }}%; min-width:2em;">
+                  {{ progress }}%
+                </div>
+              </div>
+              {% if current_phase %}
+              <span class="label label-{% if status == 'failed' %}danger{% elif status == 'completed' %}success{% else %}info{% endif %}" style="margin-left:8px;">{{ current_phase }}</span>
+              {% endif %}
+            </dd>
+            <dt>{% trans "Protection Group" %}</dt>
+            <dd>
+              {% if protection_group_id %}
+              <a href="{% url 'horizon:project:protection_groups:detail' pg_id=protection_group_id %}">
+                {{ protection_group_id }}
+              </a>
+              {% else %}
+              -
+              {% endif %}
+            </dd>
+          </dl>
+        </div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="panel panel-default">
+        <div class="panel-heading">
+          <h4 class="panel-title">{% trans "Timeline" %}</h4>
+        </div>
+        <div class="panel-body">
+          <dl class="dl-horizontal">
+            <dt>{% trans "Started At" %}</dt>
+            <dd>{{ started_at }}</dd>
+            <dt>{% trans "Completed At" %}</dt>
+            <dd>{{ completed_at }}</dd>
+            {% if estimated_completion and status == 'in_progress' %}
+            <dt>{% trans "Estimated Completion" %}</dt>
+            <dd>{{ estimated_completion }}</dd>
+            {% endif %}
+          </dl>
+        </div>
+      </div>
+
+      <!-- Site Information -->
+      <div class="panel panel-default">
+        <div class="panel-heading">
+          <h4 class="panel-title">{% trans "Site Information" %}</h4>
+        </div>
+        <div class="panel-body">
+          <dl class="dl-horizontal">
+            <dt>{% trans "Source Site" %}</dt>
+            <dd>{{ source_site }}</dd>
+            <dt>{% trans "Target Site" %}</dt>
+            <dd>{{ target_site }}</dd>
+          </dl>
+        </div>
+      </div>
+
+      <!-- Test Failover Resources (if test_failover operation) -->
+      {% if test_resources %}
+      <div class="panel panel-info">
+        <div class="panel-heading">
+          <h4 class="panel-title"><i class="fa fa-flask"></i> {% trans "Test Failover Resources" %}</h4>
+        </div>
+        <div class="panel-body">
+          {% if test_resources.recovery_point %}
+          <dl class="dl-horizontal">
+            <dt>{% trans "Recovery Point" %}</dt>
+            <dd><code>{{ test_resources.recovery_point.name }}</code>
+              {% if test_resources.recovery_point.age_seconds %}
+              <small class="text-muted">({{ test_resources.recovery_point.age_seconds }}s ago)</small>
+              {% endif %}
+            </dd>
+          </dl>
+          {% endif %}
+
+          {% if test_resources.auto_network %}
+          <h5><i class="fa fa-sitemap"></i> {% trans "Test Network" %}</h5>
+          <table class="table table-condensed table-bordered">
+            <tr><td>{{ test_resources.auto_network.name }}</td><td><a href="/project/networks/{{ test_resources.auto_network.id }}/detail"><code>{{ test_resources.auto_network.id }}</code></a></td></tr>
+          </table>
+          {% endif %}
+
+          {% if test_resources.test_instances %}
+          <h5><i class="fa fa-server"></i> {% trans "Test VMs" %} ({{ test_resources.test_instances|length }})</h5>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "ID" %}</th><th>{% trans "Original VM" %}</th></tr></thead>
+            <tbody>
+            {% for inst in test_resources.test_instances %}
+            <tr>
+              <td><a href="{% url 'horizon:project:instances:detail' inst.test_instance_id %}">{{ inst.test_instance_name }}</a></td>
+              <td><a href="{% url 'horizon:project:instances:detail' inst.test_instance_id %}"><code>{{ inst.test_instance_id|truncatechars:12 }}</code></a></td>
+              <td>{% if inst.original_instance_id %}<a href="{% url 'horizon:project:instances:detail' inst.original_instance_id %}">{{ inst.original_instance_name|default:inst.original_instance_id }}</a>{% else %}{{ inst.original_instance_name|default:"-" }}{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if test_resources.floating_ip_plan %}
+          <h5><i class="fa fa-globe"></i> {% trans "Floating IPs a failover would attach" %} ({{ test_resources.floating_ip_plan|length }})</h5>
+          <p class="help-block">{% trans "A test failover never assigns floating IPs. This is what a real failover would do with each address." %}</p>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "VM" %}</th><th>{% trans "Primary Address" %}</th><th>{% trans "DR Address" %}</th><th>{% trans "State" %}</th><th>{% trans "Reason" %}</th></tr></thead>
+            <tbody>
+            {% for f in test_resources.floating_ip_plan %}
+            <tr>
+              <td>{{ f.member }}</td>
+              <td><code>{{ f.source|default:"-" }}</code></td>
+              <td><code>{{ f.target|default:"-" }}</code></td>
+              <td>{% if f.state == 'ready' or f.state == 'attached' %}<span class="label label-success">{{ f.state }}</span>{% elif f.state == 'pool' %}<span class="label label-info">{% trans "new address" %}</span>{% elif f.state == 'blocked' %}<span class="label label-danger">{{ f.state }}</span>{% else %}<span class="label label-warning">{{ f.state }}</span>{% endif %}</td>
+              <td>{{ f.reason|default:"" }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if test_resources.test_volumes %}
+          <h5><i class="fa fa-database"></i> {% trans "Cloned Volumes" %} ({{ test_resources.test_volumes|length }})</h5>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Cinder ID" %}</th><th>{% trans "Bootable" %}</th></tr></thead>
+            <tbody>
+            {% for vol in test_resources.test_volumes %}
+            <tr>
+              <td>{{ vol.test_volume_name }}</td>
+              {% with vol_id=vol.cinder_volume_id|default:vol.test_volume_id %}
+              <td><a href="/project/volumes/{{ vol_id }}/"><code>{{ vol_id|truncatechars:12 }}</code></a></td>
+              {% endwith %}
+              <td>{% if vol.bootable %}<span class="label label-success">Yes</span>{% else %}No{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Failover / Failback Resources -->
+      {% if failover_resources %}
+      <div class="panel panel-primary">
+        <div class="panel-heading">
+          <h4 class="panel-title"><i class="fa fa-exchange"></i> {% trans "Failover Resources" %}
+            {% if failover_resources.failover_type %}
+            <small>({{ failover_resources.failover_type }})</small>
+            {% endif %}
+          </h4>
+        </div>
+        <div class="panel-body">
+          {% if failover_resources.sync_snapshot %}
+          <dl class="dl-horizontal">
+            <dt>{% trans "Sync Snapshot" %}</dt>
+            <dd><code>{{ failover_resources.sync_snapshot }}</code></dd>
+            {% if failover_resources.snapshot_used %}
+            <dt>{% trans "Recovery Point" %}</dt>
+            <dd><code>{{ failover_resources.snapshot_used }}</code></dd>
+            {% endif %}
+          </dl>
+          {% endif %}
+
+          {% if failover_resources.instances_shutdown %}
+          <h5><i class="fa fa-power-off"></i> {% trans "Instances Shutdown on Primary" %} ({{ failover_resources.instances_shutdown|length }})</h5>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Instance ID" %}</th></tr></thead>
+            <tbody>
+            {% for inst in failover_resources.instances_shutdown %}
+            <tr>
+              <td>{{ inst.instance_name }}</td>
+              <td><a href="{% url 'horizon:project:instances:detail' inst.instance_id %}"><code>{{ inst.instance_id }}</code></a></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if failover_resources.instances_created %}
+          <h5><i class="fa fa-server"></i> {% trans "Instances Created on Secondary" %} ({{ failover_resources.instances_created|length }})</h5>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Secondary Instance ID" %}</th><th>{% trans "Primary Instance ID" %}</th></tr></thead>
+            <tbody>
+            {% for inst in failover_resources.instances_created %}
+            <tr>
+              <td>{{ inst.instance_name }}</td>
+              <td>{% if inst.secondary_instance_id %}<a href="{% url 'horizon:project:instances:detail' inst.secondary_instance_id %}"><code>{{ inst.secondary_instance_id }}</code></a>{% else %}-{% endif %}</td>
+              <td>{% if inst.primary_instance_id %}<a href="{% url 'horizon:project:instances:detail' inst.primary_instance_id %}"><code>{{ inst.primary_instance_id }}</code></a>{% else %}-{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if failover_resources.floating_ips %}
+          <h5><i class="fa fa-globe"></i> {% trans "Floating IPs Attached" %} ({{ failover_resources.floating_ips|length }})</h5>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "VM" %}</th><th>{% trans "Primary Address" %}</th><th>{% trans "DR Address" %}</th></tr></thead>
+            <tbody>
+            {% for f in failover_resources.floating_ips %}
+            <tr><td>{{ f.instance }}</td><td><code>{{ f.source }}</code></td><td><code>{{ f.address }}</code>{% if f.kind == 'pool' %} <span class="label label-warning">{% trans "new address" %}</span><br><small class="text-muted">{% blocktrans with pool=f.pool %}No address mapping: allocated from pool {{ pool }}, released at failback{% endblocktrans %}</small>{% endif %}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if failover_resources.volumes_activated %}
+          <h5><i class="fa fa-database"></i> {% trans "Volumes Activated" %} ({{ failover_resources.volumes_activated|length }})</h5>
+          <table class="table table-condensed table-bordered">
+            <thead><tr><th>{% trans "Volume Name" %}</th><th>{% trans "Secondary Volume ID" %}</th><th>{% trans "Snapshot Source" %}</th><th>{% trans "Bootable" %}</th></tr></thead>
+            <tbody>
+            {% for vol in failover_resources.volumes_activated %}
+            <tr>
+              <td>{{ vol.volume_name }}</td>
+              <td>{% if vol.secondary_volume_id %}<a href="/project/volumes/{{ vol.secondary_volume_id }}/"><code>{{ vol.secondary_volume_id }}</code></a>{% else %}-{% endif %}</td>
+              <td><code style="font-size:11px">{{ vol.snapshot_used }}</code></td>
+              <td>{% if vol.bootable %}<span class="label label-success">Yes</span>{% else %}No{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if failover_resources.warnings %}
+          <h5 class="text-warning"><i class="fa fa-exclamation-triangle"></i> {% trans "Warnings" %}</h5>
+          <ul class="list-group">
+            {% for w in failover_resources.warnings %}
+            <li class="list-group-item list-group-item-warning">{{ w.message|default:w.warning|default:w }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+
+          {% if failover_resources.recreation_errors %}
+          <h5 class="text-danger"><i class="fa fa-exclamation-triangle"></i> {% trans "Errors" %}</h5>
+          <ul class="list-group">
+            {% for err in failover_resources.recreation_errors %}
+            <li class="list-group-item list-group-item-danger">{{ err.error|default:err }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Cleanup Results (if test_cleanup operation) -->
+      {% if cleanup_results %}
+      <div class="panel panel-{% if cleanup_results.errors %}warning{% else %}success{% endif %}">
+        <div class="panel-heading">
+          <h4 class="panel-title"><i class="fa fa-trash"></i> {% trans "Cleanup Results" %}</h4>
+        </div>
+        <div class="panel-body">
+          <dl class="dl-horizontal">
+            <dt>{% trans "Instances Deleted" %}</dt>
+            <dd>{{ cleanup_results.instances_deleted|length }}</dd>
+            <dt>{% trans "Volumes Deleted" %}</dt>
+            <dd>{{ cleanup_results.volumes_deleted|length }}</dd>
+            {% if cleanup_results.network_deleted %}
+            <dt>{% trans "Network Deleted" %}</dt>
+            <dd>{{ cleanup_results.network_deleted }}</dd>
+            {% endif %}
+          </dl>
+          {% if cleanup_results.errors %}
+          <h5 class="text-danger"><i class="fa fa-exclamation-triangle"></i> {% trans "Cleanup Errors" %}</h5>
+          <ul class="list-group">
+            {% for err in cleanup_results.errors %}
+            <li class="list-group-item list-group-item-danger">{{ err.error|default:err }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Error Details (if failed) -->
+      {% if error_message %}
+      <div class="panel panel-danger">
+        <div class="panel-heading">
+          <h4 class="panel-title">
+            <span class="fa fa-exclamation-triangle"></span>
+            {% trans "Error Details" %}
+          </h4>
+        </div>
+        <div class="panel-body">
+          <pre class="pre-scrollable" style="max-height: 300px; background-color: #f8d7da; border-color: #f5c6cb; color: #721c24;">{{ error_message }}</pre>
+        </div>
+      </div>
+      {% endif %}
+
+    </div>
+
+    <!-- Back Button -->
+    <div class="row" style="margin-top: 20px;">
+      <div class="col-sm-12">
+        {% if protection_group_id %}
+        <a href="{% url 'horizon:project:protection_groups:detail' pg_id=protection_group_id %}" class="btn btn-default">
+          <span class="fa fa-arrow-left"></span> {% trans "Back to Protection Group" %}
+        </a>
+        {% else %}
+        <a href="{% url 'horizon:project:protection_groups:index' %}" class="btn btn-default">
+          <span class="fa fa-arrow-left"></span> {% trans "Back to Protection Groups" %}
+        </a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% else %}
+    <div class="alert alert-danger">
+      <span class="fa fa-times-circle"></span>
+      {% trans "Operation not found or an error occurred." %}
+      {% if error %}
+      <br><small>{{ error }}</small>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if operation and status == 'in_progress' %}
+<!-- Auto-refresh for in-progress operations -->
+<script>
+(function() {
+  setTimeout(function() {
+    location.reload();
+  }, 5000);  // Refresh every 5 seconds
+})();
+</script>
+{% endif %}
+{% endblock %}

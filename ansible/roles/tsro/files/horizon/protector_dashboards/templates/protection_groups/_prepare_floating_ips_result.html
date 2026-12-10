@@ -1,0 +1,94 @@
+{% extends 'horizon/common/_modal.html' %}
+{% load i18n %}
+{% comment %}
+Shown after the "Working" spinner: what Prepare DR Floating IPs did.
+Done and the close button both reload the group page so the Resource
+Mappings table shows the new rows. target="_self" is what makes them work:
+Horizon's AngularJS ($location in html5Mode) takes over clicks on in-app
+links and routes them client-side, and to the page already shown that is a
+no-op -- the dialog just stayed. Angular leaves a link with a target alone.
+openstack-spin swaps the dialog for Horizon's "Loading" spinner at once: the
+group page takes seconds to render, and without it the dialog sat there
+looking dead while the reload ran, inviting more clicks.
+{% endcomment %}
+
+{% block header %}
+  <div class="modal-header">
+    <a href="{{ group_url }}" target="_self" class="close openstack-spin"><span class="fa fa-times"></span></a>
+    <h3 class="modal-title">
+      {% if failed %}{% trans "Prepare DR Floating IPs Failed" %}
+      {% elif prepared %}{% trans "DR Floating IPs Prepared" %}
+      {% else %}{% trans "Nothing Allocated" %}{% endif %}
+    </h3>
+  </div>
+{% endblock %}
+
+{% block modal-body %}
+  {% if failed %}
+    <div class="alert alert-danger">
+      {% for e in errors %}<p>{{ e }}</p>{% empty %}<p>{% trans "The request failed; see the dashboard log." %}</p>{% endfor %}
+    </div>
+    <p>{% trans "Addresses already mapped are left alone, so Prepare can simply be run again." %}</p>
+  {% else %}
+    {% if prepared %}
+      <p>{% blocktrans count n=prepared|length %}Allocated {{ n }} floating IP on the DR site and mapped it:{% plural %}Allocated {{ n }} floating IPs on the DR site and mapped them:{% endblocktrans %}</p>
+      <table class="table table-condensed">
+        <thead><tr>
+          <th>{% trans "VM" %}</th>
+          <th>{% trans "Floating IP" %}</th>
+          <th>{% trans "DR Floating IP" %}</th>
+          <th>{% trans "DR Network" %}</th>
+        </tr></thead>
+        <tbody>
+        {% for e in prepared %}
+          <tr>
+            <td>{{ e.member }}</td>
+            <td><code>{{ e.source }}</code></td>
+            <td><code>{{ e.target }}</code></td>
+            <td>{{ e.network }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% if synced %}
+        <p class="text-success"><span class="fa fa-check"></span>
+          {% trans "Group synced: the DR site has the new mappings." %}</p>
+      {% elif synced is False %}
+        <div class="alert alert-warning">
+          {% trans "Mapped, but the group could not be synced to the DR site:" %}
+          {{ sync_error|default:_("the sync failed") }}.
+          {% trans "Sync the group once the DR site answers, before a failover needs the mappings." %}
+        </div>
+      {% endif %}
+      <p class="help-block">{% trans "The DR floating IPs belong to this project on the DR site and stay unattached until a failover attaches them. Failback does not release them. Point DNS at them before a failover." %}</p>
+    {% endif %}
+
+    {% if skipped %}
+      <div class="alert alert-warning">
+        <p><strong>{% trans "Skipped" %}</strong></p>
+        <ul>
+        {% for e in skipped %}
+          <li><code>{{ e.source|default:"-" }}</code> ({{ e.member }}): {{ e.reason }}</li>
+        {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    {% if already_mapped %}
+      <p><strong>{% trans "Already mapped (unchanged)" %}</strong></p>
+      <ul>
+      {% for e in already_mapped %}
+        <li><code>{{ e.source }}</code> ({{ e.member }}) &rarr; <code>{{ e.target }}</code></li>
+      {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% if not prepared and not skipped and not already_mapped %}
+      <p>{{ message }}</p>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block modal-footer %}
+  <a href="{{ group_url }}" target="_self" class="btn btn-primary openstack-spin">{% trans "Done" %}</a>
+{% endblock %}

@@ -1,0 +1,126 @@
+# Protector API Policy
+#
+# Role hierarchy:
+#   admin          – full access, overrides everything
+#   dr_site_admin  – site-level operations; implies dr_operator.  CLOUD-WIDE:
+#                    the rules below grant it no owner clause, so the project
+#                    it is granted on restricts nothing.  A holder can fail
+#                    over every tenant's protection groups and delete site
+#                    records.  Grant it to cloud operators on the admin
+#                    project, the way you would grant admin — never to tenant
+#                    DR users.
+#   dr_operator    – create/mutate/delete PGs, members, mappings; DR actions,
+#                    scoped to the caller's own project
+#   member         – read-only (list, show) within own project
+#
+# Operators deploying Protector should assign member + dr_operator to users
+# who manage DR workflows, and nothing else.  Never run DR operations as
+# admin — see CLAUDE.md.
+#
+# tenant_mappings:* require dr_site_admin on purpose.  A mapping names a
+# remote project on the peer site that the request does not prove the caller
+# owns, so relaxing it to dr_operator would let a tenant bind itself to any
+# project on the far side.  Onboarding a tenant pair is an operator action.
+# (A former local-project owner clause was dropped: it guarded only the local
+# half, which secured nothing a cloud-wide dr_site_admin did not already have
+# -- see the per-rule note below.)
+
+# Base rules
+"context_is_admin": "role:admin"
+"context_is_dr_operator": "role:dr_operator or role:dr_site_admin or role:admin"
+"context_is_site_admin": "role:dr_site_admin or role:admin"
+"admin_or_owner": "is_admin:True or is_system:True or project_id:%(project_id)s"
+
+# Composites — read vs write
+"protector:default:read": "rule:admin_or_owner"
+"protector:default:write": "rule:context_is_dr_operator and (is_admin:True or is_system:True or project_id:%(project_id)s)"
+
+# Protection Groups
+"protector:protection_groups:index": "rule:protector:default:read"
+"protector:protection_groups:show": "rule:protector:default:read"
+"protector:protection_groups:create": "rule:protector:default:write"
+"protector:protection_groups:update": "rule:protector:default:write"
+"protector:protection_groups:delete": "rule:protector:default:write"
+"protector:protection_groups:sync": "rule:protector:default:write"
+"protector:protection_groups:sync_metadata": "rule:protector:default:write"
+"protector:protection_groups:replication_health": "rule:protector:default:read"
+"protector:protection_groups:recovery_points": "rule:protector:default:read"
+"protector:protection_groups:create_recovery_point": "rule:protector:default:write"
+
+# Members
+"protector:members:index": "rule:protector:default:read"
+"protector:members:show": "rule:protector:default:read"
+"protector:members:validate": "rule:protector:default:read"
+"protector:members:create": "rule:protector:default:write"
+"protector:members:update": "rule:protector:default:write"
+"protector:members:delete": "rule:protector:default:write"
+
+# DR Operations (actions)
+"protector:operations:index": "rule:protector:default:read"
+"protector:operations:show": "rule:protector:default:read"
+"protector:operations:failover": "rule:protector:default:write"
+"protector:operations:failback": "rule:protector:default:write"
+"protector:operations:test_failover": "rule:protector:default:write"
+"protector:operations:test_cleanup": "rule:protector:default:write"
+"protector:operations:reconcile": "rule:protector:default:write"
+
+# Replication Policies
+"protector:policies:show": "rule:protector:default:read"
+"protector:policies:create": "rule:protector:default:write"
+
+# Consistency Groups
+"protector:consistency_groups:show": "rule:protector:default:read"
+"protector:consistency_groups:volumes": "rule:protector:default:read"
+"protector:consistency_groups:sync": "rule:protector:default:write"
+
+# Resource Mappings
+"protector:resource_mappings:index": "rule:protector:default:read"
+"protector:resource_mappings:create": "rule:protector:default:write"
+"protector:resource_mappings:delete": "rule:protector:default:write"
+"protector:resource_mappings:auto_map": "rule:protector:default:write"
+
+# Sites
+"protector:sites:index": "rule:protector:default:read"
+"protector:sites:show": "rule:protector:default:read"
+"protector:sites:local": "rule:protector:default:read"
+"protector:sites:list_resources": "rule:protector:default:read"
+"protector:sites:create": "rule:context_is_site_admin"
+"protector:sites:update": "rule:context_is_site_admin"
+"protector:sites:delete": "rule:context_is_site_admin"
+"protector:sites:storage_arrays": "rule:context_is_admin"
+"protector:sites:replication_audit": "rule:context_is_site_admin"
+
+# Site Actions (site-level failover) — requires dr_site_admin
+"protector:sites:action": "rule:context_is_site_admin"
+"protector:sites:failover": "rule:context_is_site_admin"
+
+# Site Operations (query site-level operations)
+"protector:site_operations:index": "rule:context_is_site_admin"
+"protector:site_operations:show": "rule:context_is_site_admin"
+
+# Tenant Mappings
+# create/delete/validate are dr_site_admin, with no owner clause -- onboarding
+# a tenant pair is an operator action.  The mapping names a project on the
+# PEER site that the request cannot prove the caller owns, so letting a tenant
+# create its own would let it bind itself to any project over there.  An owner
+# clause on top of dr_site_admin would add nothing (the holder is cloud-wide
+# either way) while forcing the operator account to be scoped to each tenant
+# project in turn.  The handlers still authorize against the mapping's own
+# project, so a deployment that tightens these rules locally gets per-resource
+# evaluation for free.
+"protector:tenant_mappings:index": "rule:protector:default:read or rule:context_is_site_admin"
+"protector:tenant_mappings:show": "rule:protector:default:read or rule:context_is_site_admin"
+"protector:tenant_mappings:create": "rule:context_is_site_admin"
+"protector:tenant_mappings:delete": "rule:context_is_site_admin"
+"protector:tenant_mappings:validate": "rule:context_is_site_admin"
+"protector:tenant_mappings:receive_sync": "rule:protector:default:write"
+"protector:tenant_mappings:receive_sync_delete": "rule:protector:default:write"
+
+# Metadata Sync (receiving endpoint for cross-site sync)
+# Trust-delegated sessions carry member + dr_operator roles.
+"protector:metadata_sync:receive_sync": "rule:protector:default:write"
+"protector:metadata_sync:get_sync_status": "rule:protector:default:read"
+
+# Usage / Billing (admin-only)
+"protector:usage:summary": "rule:context_is_admin"
+"protector:usage:report": "rule:context_is_admin"

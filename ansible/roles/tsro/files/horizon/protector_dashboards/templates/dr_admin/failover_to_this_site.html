@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Failover to This Site" %}{% endblock %}
+
+{% block page_header %}
+  {% include "horizon/common/_page_header.html" with title=_("Failover to This Site") %}
+{% endblock page_header %}
+
+{% block main %}
+<div class="alert alert-danger">
+  <strong>{% trans "Warning:" %}</strong>
+  {% trans "This action will bring ALL protection groups from remote sites to THIS site. PGs already on this site are unaffected." %}
+</div>
+
+<div class="alert alert-info">
+  <strong>{% trans "What happens:" %}</strong>
+  <ul>
+    <li>{% trans "All VMs on remote sites will be shut down (planned) or abandoned (unplanned)" %}</li>
+    <li>{% trans "New VMs will be created on this site from replicated data" %}</li>
+    <li>{% trans "Network and resource mappings will be applied" %}</li>
+    <li>{% trans "This operation runs in parallel for all affected protection groups" %}</li>
+  </ul>
+</div>
+
+{% include "horizon/common/_workflow.html" %}
+{% endblock %}

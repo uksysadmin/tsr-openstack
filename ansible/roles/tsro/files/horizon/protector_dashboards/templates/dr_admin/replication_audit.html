@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Replication Audit" %}{% endblock %}
+
+{% block page_header %}
+<div class="page-header">
+  <h1>{% trans "Replication Audit" %}</h1>
+</div>
+{% endblock page_header %}
+
+{% block main %}
+
+{# No report at all: the error was raised to the message framework. Do   #}
+{# not fall through to an empty table -- "no rows" and "no answer" are   #}
+{# different, and only one of them is reassuring.                        #}
+{% if report is None %}
+<div class="alert alert-danger">
+  {% blocktrans trimmed %}
+  The audit could not be run, so nothing has been checked. This is not the
+  same as finding nothing.
+  {% endblocktrans %}
+</div>
+{% else %}
+
+{% if not report.complete %}
+<div class="alert alert-warning">
+  <strong>{% trans "Incomplete" %}</strong> —
+  {% blocktrans trimmed count counter=report.arrays_unreachable|length %}
+  one array could not be read, so anything on it is not represented below.
+  {% plural %}
+  {{ counter }} arrays could not be read, so anything on them is not
+  represented below.
+  {% endblocktrans %}
+  {% if report.arrays_unreachable %}
+    <br>{% trans "Unreachable:" %} {{ report.arrays_unreachable|join:", " }}
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="alert {% if report.replicating_unprotected %}alert-warning{% else %}alert-success{% endif %}">
+  {{ report.message }}
+</div>
+
+{% if findings %}
+<p class="text-muted">
+  {% blocktrans trimmed %}
+  These volumes are <strong>not protected</strong>. They have no managed
+  recovery points and no failover — they are simply still being replicated,
+  consuming capacity on the recovery array. Removing one is done with the
+  cleanup tools, which will not disconnect a volume in order to delete it.
+  {% endblocktrans %}
+</p>
+
+{% for group_name, volumes in by_group %}
+<div class="panel panel-default">
+  <div class="panel-heading">
+    <h3 class="panel-title">
+      {{ group_name }}
+      <span class="badge">{{ volumes|length }}</span>
+    </h3>
+  </div>
+  <table class="table table-condensed" style="margin-bottom: 0;">
+    <thead>
+      <tr><th>{% trans "Volume" %}</th></tr>
+    </thead>
+    <tbody>
+      {% for volume in volumes %}
+      <tr><td><code>{{ volume }}</code></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+{% else %}
+<p class="text-muted">
+  {% blocktrans trimmed with checked=report.accounted_for %}
+  {{ checked }} volume(s) in the database were checked against what the
+  arrays are replicating.
+  {% endblocktrans %}
+</p>
+{% endif %}
+
+{% endif %}
+
+<a href="{% url 'horizon:admin:dr_admin:index' %}" class="btn btn-default">
+  {% trans "Back to Site Recovery Administration" %}
+</a>
+
+{% endblock %}
